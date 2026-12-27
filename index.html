@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>APEX ROADS — Open World F1 Driving</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Rain / speed screen overlay -->
+  <div id="speed-lines" aria-hidden="true"></div>
+
+  <!-- Title / Start Overlay -->
+  <div id="start-overlay" class="overlay">
+    <div class="start-card">
+      <div class="brand-badge">OPEN WORLD · MANUAL SHIFTING · WEB AUDIO</div>
+      <h1 class="game-title">APEX<span>ROADS</span></h1>
+      <p class="game-subtitle">
+        Infinite truly open-world terrain &amp; sweeping highways. Drive anywhere with iconic F1 machines, real-time procedural V10 / V8 / V6 Hybrid acoustics, and ultra-lightweight low-end optimization.
+      </p>
+
+      <div class="start-car-preview">
+        <div class="preview-label">SELECTED CAR</div>
+        <div id="start-car-name" class="preview-car-name">Ferrari F2004</div>
+        <div id="start-car-spec" class="preview-car-spec">3.0L V10 · 19,000 RPM · 7-Speed · Classic</div>
+      </div>
+
+      <div class="start-actions">
+        <button id="btn-play" class="btn btn-primary">DRIVE NOW</button>
+        <button id="btn-start-garage" class="btn btn-secondary">GARAGE</button>
+        <button id="btn-start-settings" class="btn btn-secondary">SETTINGS</button>
+      </div>
+
+      <div class="quality-quick">
+        <span>Device preset:</span>
+        <button class="chip" data-quick-preset="ultra_low">Ultra Low</button>
+        <button class="chip" data-quick-preset="low">Low</button>
+        <button class="chip active" data-quick-preset="medium">Medium</button>
+        <button class="chip" data-quick-preset="high">High</button>
+      </div>
+
+      <div class="controls-hint">
+        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</span>
+        <span><kbd>E</kbd>/<kbd>Shift</kbd> Upshift</span>
+        <span><kbd>Q</kbd>/<kbd>Ctrl</kbd> Downshift</span>
+        <span><kbd>F</kbd> DRS</span>
+        <span><kbd>C</kbd> Camera</span>
+        <span><kbd>P</kbd> Settings</span>
+        <span><kbd>G</kbd> Garage</span>
+        <span><kbd>T</kbd> Road</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-Game HUD -->
+  <div id="hud" class="hud hidden">
+    <!-- Top Left: Quick buttons & FPS / Info -->
+    <div class="hud-top-left">
+      <div class="hud-pill-row">
+        <button id="btn-hud-garage" class="hud-btn" title="Garage (G)">GARAGE</button>
+        <button id="btn-hud-settings" class="hud-btn" title="Settings (P / Esc)">SETTINGS</button>
+        <button id="btn-hud-road" class="hud-btn" title="Teleport to nearest road (T)">ROAD</button>
+        <button id="btn-hud-reset" class="hud-btn" title="Reset car upright (R)">RESET</button>
+        <button id="btn-hud-cam" class="hud-btn" title="Change camera (C)">CAM</button>
+        <button id="btn-hud-mute" class="hud-btn" title="Mute audio (M)">SFX</button>
+      </div>
+      <div id="hud-info-strip" class="info-strip">
+        <span id="hud-fps" class="info-chip">60 FPS</span>
+        <span id="hud-car-tag" class="info-chip">F2004 · V10</span>
+        <span id="hud-surface-tag" class="info-chip">ASPHALT</span>
+        <span id="hud-biome-tag" class="info-chip">ALPINE</span>
+      </div>
+    </div>
+
+    <!-- Top Center: Shift / Notification Toast -->
+    <div id="shift-toast" class="shift-toast" aria-live="polite"></div>
+
+    <!-- Top Right: Minimap -->
+    <div id="minimap-wrap" class="minimap-wrap">
+      <canvas id="minimap" width="150" height="150"></canvas>
+      <div id="hud-coords" class="minimap-coords">0, 0</div>
+    </div>
+
+    <!-- Bottom Left: Assists / Input Telemetry -->
+    <div id="telemetry-panel" class="telemetry-panel">
+      <div class="assist-badges">
+        <span id="badge-trans" class="badge on">MAN</span>
+        <span id="badge-drs" class="badge">DRS</span>
+        <span id="badge-abs" class="badge on">ABS</span>
+        <span id="badge-tcs" class="badge on">TCS</span>
+        <span id="badge-esc" class="badge on">ESC</span>
+      </div>
+      <div class="pedal-bars">
+        <div class="bar-col">
+          <div class="bar-track"><div id="bar-throttle" class="bar-fill throttle"></div></div>
+          <span>THR</span>
+        </div>
+        <div class="bar-col">
+          <div class="bar-track"><div id="bar-brake" class="bar-fill brake"></div></div>
+          <span>BRK</span>
+        </div>
+        <div class="bar-col">
+          <div class="bar-track"><div id="bar-clutch" class="bar-fill clutch"></div></div>
+          <span>CLT</span>
+        </div>
+        <div class="bar-steer-wrap">
+          <div class="bar-steer-track"><div id="bar-steer" class="bar-steer-thumb"></div></div>
+          <span>STR</span>
+        </div>
+      </div>
+      <div class="cam-label" id="hud-cam-label">CHASE</div>
+    </div>
+
+    <!-- Bottom Right: F1 Cluster (Shift Lights, RPM Arc, Gear, Speed) -->
+    <div id="cluster" class="cluster">
+      <div id="shift-lights" class="shift-lights">
+        <span class="sl g"></span><span class="sl g"></span><span class="sl g"></span>
+        <span class="sl r"></span><span class="sl r"></span><span class="sl r"></span>
+        <span class="sl b"></span><span class="sl b"></span><span class="sl b"></span>
+      </div>
+      <div class="cluster-main">
+        <div class="gear-box">
+          <div class="gear-label">GEAR</div>
+          <div id="hud-gear" class="gear-value">N</div>
+        </div>
+        <div class="speed-box">
+          <div id="hud-speed" class="speed-value">0</div>
+          <div id="hud-unit" class="speed-unit">KM/H</div>
+        </div>
+      </div>
+      <div class="rpm-bar-track">
+        <div id="hud-rpm-fill" class="rpm-bar-fill"></div>
+      </div>
+      <div class="rpm-row">
+        <span id="hud-rpm-text">1,200 RPM</span>
+        <span id="hud-max-rpm">19,000 MAX</span>
+      </div>
+    </div>
+
+    <!-- Optional Mobile / Touch Controls -->
+    <div id="touch-controls" class="touch-controls hidden">
+      <div class="touch-group left">
+        <button data-touch="left" class="touch-btn">◀</button>
+        <button data-touch="right" class="touch-btn">▶</button>
+      </div>
+      <div class="touch-group center">
+        <button data-touch="downshift" class="touch-btn sm">G-</button>
+        <button data-touch="upshift" class="touch-btn sm">G+</button>
+        <button data-touch="drs" class="touch-btn sm">DRS</button>
+      </div>
+      <div class="touch-group right">
+        <button data-touch="brake" class="touch-btn brk">BRK</button>
+        <button data-touch="gas" class="touch-btn gas">GAS</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Garage Modal (Car Selector) -->
+  <div id="garage-modal" class="modal hidden">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <div>
+          <h2>F1 GARAGE</h2>
+          <p class="modal-sub">Choose an iconic Formula 1 machine with authentic engine acoustics, gear ratios &amp; aero feel.</p>
+        </div>
+        <button class="icon-close" data-close="garage-modal">✕</button>
+      </div>
+      <div id="car-grid" class="car-grid"></div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="modal hidden">
+    <div class="modal-card modal-settings">
+      <div class="modal-header">
+        <div>
+          <h2>SETTINGS</h2>
+          <p class="modal-sub">Tune steering sensitivity, shifting, graphics for low-end devices, audio &amp; world.</p>
+        </div>
+        <button class="icon-close" data-close="settings-modal">✕</button>
+      </div>
+
+      <div class="tabs" id="settings-tabs">
+        <button class="tab active" data-tab="controls">Controls</button>
+        <button class="tab" data-tab="transmission">Shifting &amp; Assists</button>
+        <button class="tab" data-tab="graphics">Graphics</button>
+        <button class="tab" data-tab="camera">Camera &amp; HUD</button>
+        <button class="tab" data-tab="audio">Audio</button>
+        <button class="tab" data-tab="world">World</button>
+      </div>
+
+      <div id="settings-body" class="settings-body"></div>
+
+      <div class="modal-footer">
+        <button id="btn-reset-settings" class="btn btn-secondary btn-sm">Reset Defaults</button>
+        <button id="btn-apply-close-settings" class="btn btn-primary btn-sm" data-close="settings-modal">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
