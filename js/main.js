@@ -5,6 +5,7 @@ import { OpenWorldGenerator } from './world/worldGen.js';
 import { buildF1CarMesh } from './car/carModel.js';
 import { F1Physics } from './car/physics.js';
 import { F1EngineAudio } from './audio/engineAudio.js';
+import { TeamMultiplayer, generateTeamCode, sanitizeTeamCode } from './net/multiplayer.js';
 import { clamp, lerp } from './utils/noise.js';
 
 // ---- Atmosphere palettes (Time of Day) ----
@@ -136,9 +137,13 @@ function onKeyDown(e) {
       showToast(settings.muted ? 'AUDIO MUTED' : 'AUDIO ON', 'info');
     } else if (e.code === 'KeyG') {
       toggleModal('garage-modal');
+    } else if (e.code === 'KeyL') {
+      toggleModal('team-modal');
     } else if (e.code === 'KeyP' || e.code === 'Escape') {
       if (!document.getElementById('garage-modal').classList.contains('hidden')) {
         closeModal('garage-modal');
+      } else if (!document.getElementById('team-modal').classList.contains('hidden')) {
+        closeModal('team-modal');
       } else if (started) {
         toggleModal('settings-modal');
       }
@@ -312,6 +317,7 @@ function closeModal(id) {
   document.getElementById(id).classList.add('hidden');
   const anyOpen =
     !document.getElementById('garage-modal').classList.contains('hidden') ||
+    !document.getElementById('team-modal').classList.contains('hidden') ||
     !document.getElementById('settings-modal').classList.contains('hidden');
   paused = anyOpen;
 }
@@ -527,12 +533,18 @@ document.getElementById('btn-start-garage').addEventListener('click', () => {
   openModal('garage-modal');
 });
 
+document.getElementById('btn-start-multiplayer').addEventListener('click', () => {
+  audio.init();
+  openModal('team-modal');
+});
+
 document.getElementById('btn-start-settings').addEventListener('click', () => {
   audio.init();
   openModal('settings-modal');
 });
 
 document.getElementById('btn-hud-garage').addEventListener('click', () => openModal('garage-modal'));
+document.getElementById('btn-hud-team').addEventListener('click', () => openModal('team-modal'));
 document.getElementById('btn-hud-settings').addEventListener('click', () => openModal('settings-modal'));
 document.getElementById('btn-hud-road').addEventListener('click', teleportToRoad);
 document.getElementById('btn-hud-reset').addEventListener('click', resetUpright);
@@ -684,6 +696,18 @@ function drawMinimap() {
     }
   }
 
+  // Remote teammate markers
+  for (const r of remoteCarMeshes.values()) {
+    const mx = w / 2 + (r.target.x - physics.x) / scale;
+    const my = h / 2 + (r.target.z - physics.z) / scale;
+    if (mx >= 4 && mx <= w - 4 && my >= 4 && my <= h - 4) {
+      mctx.fillStyle = '#00d2ff';
+      mctx.beginPath();
+      mctx.arc(mx, my, 4, 0, Math.PI * 2);
+      mctx.fill();
+    }
+  }
+
   // Player arrow at center
   mctx.save();
   mctx.translate(w / 2, h / 2);
@@ -832,7 +856,241 @@ function loop(now) {
     audio.update(physics, 0, false);
   }
 
+  // Always sync & animate remote teammates in real time
+  if (mp.isActive()) {
+    mp.sendLocalState(now, {
+      carId: currentCar.id,
+      x: Number(physics.x.toFixed(2)),
+      y: Number(physics.y.toFixed(2)),
+      z: Number(physics.z.toFixed(2)),
+      yaw: Number(physics.yaw.toFixed(3)),
+      pitch: Number(physics.pitch.toFixed(3)),
+      roll: Number(physics.roll.toFixed(3)),
+      steer: Number(physics.steerAngle.toFixed(2)),
+      wheelSpin: Number(physics.wheelSpinAngle.toFixed(2)),
+      drs: physics.drsActive ? 1 : 0,
+      brake: input.brake > 0.1 ? 1 : 0,
+      exhaustPop: Number(physics.exhaustPop.toFixed(2)),
+      gear: physics.gear,
+      speedKmh: Math.round(Math.abs(physics.forwardSpeed) * 3.6)
+    });
+  }
+  updateRemoteCars(dt);
+
   renderer.render(scene, camera);
+}
+
+// ---- Multiplayer (Team Code WebRTC) ----
+const remoteCarMeshes = new Map(); // id -> { mesh, carId, name, sprite, target }
+
+function makeNameSprite(text) {
+  const cvs = document.createElement('canvas');
+  cvs.width = 256;
+  cvs.height = 64;
+  const ctx = cvs.getContext('2d');
+  ctx.fillStyle = 'rgba(10, 14, 22, 0.78)';
+  ctx.strokeStyle = 'rgba(0, 210, 255, 0.75)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(10, 10, 236, 44, 16);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 26px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(text || 'Driver').slice(0, 14), 128, 33);
+
+  const tex = new THREE.CanvasTexture(cvs);
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(3.8, 0.95, 1);
+  sprite.position.set(0, 2.25, 0);
+  return sprite;
+}
+
+function lerpAngle(a, b, t) {
+  let diff = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return a + diff * t;
+}
+
+function updateRemoteCars(dt) {
+  const activeIds = new Set(mp.remotePlayers.keys());
+
+  // Remove cars that left
+  for (const [id, entry] of remoteCarMeshes.entries()) {
+    if (!activeIds.has(id)) {
+      scene.remove(entry.mesh.root);
+      remoteCarMeshes.delete(id);
+    }
+  }
+
+  // Create or smoothly update cars
+  for (const [id, p] of mp.remotePlayers.entries()) {
+    let entry = remoteCarMeshes.get(id);
+    const wantedCarId = p.carId || 'rb19';
+    if (!entry || entry.carId !== wantedCarId) {
+      if (entry) scene.remove(entry.mesh.root);
+      const spec = getCarById(wantedCarId);
+      const mesh = buildF1CarMesh(spec);
+      const sprite = makeNameSprite(p.name || 'Driver');
+      mesh.root.add(sprite);
+      mesh.root.position.set(p.x || 0, p.y || 3, p.z || 0);
+      scene.add(mesh.root);
+      entry = { mesh, carId: wantedCarId, name: p.name || 'Driver', sprite, target: p };
+      remoteCarMeshes.set(id, entry);
+    }
+
+    entry.target = p;
+    const t = clamp(dt * 12, 0, 1);
+    const root = entry.mesh.root;
+    root.position.x = lerp(root.position.x, p.x || 0, t);
+    root.position.y = lerp(root.position.y, p.y || 3, t);
+    root.position.z = lerp(root.position.z, p.z || 0, t);
+    root.rotation.y = lerpAngle(root.rotation.y, p.yaw || 0, t);
+    entry.mesh.body.rotation.x = lerp(entry.mesh.body.rotation.x, -(p.pitch || 0), t);
+    entry.mesh.body.rotation.z = lerp(entry.mesh.body.rotation.z, p.roll || 0, t);
+
+    for (const w of entry.mesh.wheels) w.spinGroup.rotation.x = p.wheelSpin || 0;
+    for (const sp of entry.mesh.steerPivots) sp.rotation.y = clamp(p.steer || 0, -1, 1) * 0.42;
+    entry.mesh.drsPivot.rotation.x = lerp(entry.mesh.drsPivot.rotation.x, p.drs ? -0.78 : 0, t);
+    entry.mesh.exhaustGlowMat.opacity = p.exhaustPop > 0.1 ? p.exhaustPop : 0;
+    entry.mesh.rainLightMat.color.set(p.brake ? '#ff2438' : '#3a0a10');
+  }
+}
+
+const mpStatusEl = document.getElementById('mp-status');
+const mpShareRow = document.getElementById('mp-share-row');
+const mpLeaveBtn = document.getElementById('btn-mp-leave');
+const mpRosterEl = document.getElementById('mp-roster');
+const mpCountEl = document.getElementById('mp-count');
+const hudTeamTag = document.getElementById('hud-team-tag');
+const mpNameInput = document.getElementById('mp-name');
+const mpCodeInput = document.getElementById('mp-code');
+
+// Restore saved driver name
+try {
+  const savedName = localStorage.getItem('apex_roads_driver_name');
+  if (savedName) mpNameInput.value = savedName;
+} catch {}
+
+const mp = new TeamMultiplayer({
+  onStatus: ({ status, message, teamCode }) => {
+    mpStatusEl.textContent = message;
+    mpStatusEl.className = `mp-status ${status}`;
+    const connected = status === 'connected';
+    mpShareRow.classList.toggle('hidden', !connected);
+    mpLeaveBtn.classList.toggle('hidden', status === 'offline');
+    hudTeamTag.classList.toggle('hidden', !connected);
+    if (connected) {
+      hudTeamTag.textContent = `TEAM ${teamCode} · ${mp.remotePlayers.size + 1}`;
+    }
+  },
+  onPlayersChange: (players) => {
+    mpCountEl.textContent = String(players.length);
+    if (mp.isActive()) {
+      hudTeamTag.textContent = `TEAM ${mp.teamCode} · ${players.length + 1}`;
+    }
+    if (players.length === 0) {
+      mpRosterEl.innerHTML = '<div class="mp-empty">No teammates connected yet. Share your team code!</div>';
+      return;
+    }
+    mpRosterEl.innerHTML = players.map((p) => {
+      const spec = getCarById(p.carId);
+      const spd = p.speedKmh || 0;
+      return `
+        <div class="mp-player-row">
+          <span class="mp-player-name">${String(p.name || 'Driver').replace(/[<>&]/g, '')}</span>
+          <span class="mp-player-car">${spec.shortName} · ${spd} km/h</span>
+        </div>
+      `;
+    }).join('');
+  },
+  onWorldSync: (worldCfg) => {
+    let changed = false;
+    if (worldCfg.seed && worldCfg.seed !== settings.seed) {
+      settings.seed = worldCfg.seed;
+      world.setSeed(worldCfg.seed);
+      changed = true;
+    }
+    if (worldCfg.biome && worldCfg.biome !== settings.biome) {
+      settings.biome = worldCfg.biome;
+      world.clearChunks();
+      changed = true;
+    }
+    if (worldCfg.timeOfDay) settings.timeOfDay = worldCfg.timeOfDay;
+    if (worldCfg.weather) settings.weather = worldCfg.weather;
+    saveSettings(settings);
+    applyAtmosphere();
+    if (changed) {
+      world.update(physics.x, physics.z);
+      teleportToRoad();
+    }
+    showToast('WORLD SYNCED WITH TEAM', 'info');
+  },
+  onToast: (text, kind) => showToast(text, kind)
+});
+
+function getDriverName() {
+  const name = mpNameInput.value.trim().slice(0, 18) || 'Driver';
+  try { localStorage.setItem('apex_roads_driver_name', name); } catch {}
+  return name;
+}
+
+document.getElementById('btn-mp-random').addEventListener('click', () => {
+  mpCodeInput.value = generateTeamCode();
+});
+
+document.getElementById('btn-mp-host').addEventListener('click', () => {
+  audio.init();
+  const code = sanitizeTeamCode(mpCodeInput.value) || generateTeamCode();
+  mpCodeInput.value = code;
+  mp.hostTeam(code, getDriverName(), {
+    seed: settings.seed,
+    biome: settings.biome,
+    timeOfDay: settings.timeOfDay,
+    weather: settings.weather
+  });
+});
+
+document.getElementById('btn-mp-join').addEventListener('click', () => {
+  audio.init();
+  const code = sanitizeTeamCode(mpCodeInput.value);
+  mpCodeInput.value = code;
+  mp.joinTeam(code, getDriverName());
+});
+
+document.getElementById('btn-mp-leave').addEventListener('click', () => {
+  mp.leave();
+  for (const entry of remoteCarMeshes.values()) scene.remove(entry.mesh.root);
+  remoteCarMeshes.clear();
+  showToast('LEFT TEAM', 'info');
+});
+
+document.getElementById('btn-mp-copy-code').addEventListener('click', () => {
+  if (mp.teamCode && navigator.clipboard) {
+    navigator.clipboard.writeText(mp.teamCode).catch(() => {});
+    showToast(`COPIED ${mp.teamCode}`, 'perfect');
+  }
+});
+
+document.getElementById('btn-mp-copy-link').addEventListener('click', () => {
+  if (mp.teamCode && navigator.clipboard) {
+    const url = `${window.location.origin}${window.location.pathname}?team=${mp.teamCode}`;
+    navigator.clipboard.writeText(url).catch(() => {});
+    showToast('INVITE LINK COPIED', 'perfect');
+  }
+});
+
+// Auto-fill team code from invite link (?team=CODE)
+const urlTeam = sanitizeTeamCode(new URLSearchParams(window.location.search).get('team'));
+if (urlTeam) {
+  mpCodeInput.value = urlTeam;
+  openModal('team-modal');
+} else {
+  mpCodeInput.value = generateTeamCode();
 }
 
 // Initialize visuals immediately
