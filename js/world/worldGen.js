@@ -3,8 +3,8 @@ import { fbm2D, hash2D, hashString, lerp, smoothstep, clamp } from '../utils/noi
 
 export const CHUNK_SIZE = 160;
 const ROAD_SPACING = 320;
-const ROAD_HALF_WIDTH = 7.2;
-const CURB_WIDTH = 1.6;
+const ROAD_HALF_WIDTH = 7.5;
+const SHOULDER_WIDTH = 2.8;
 const WATER_LEVEL = -1.8;
 
 const BIOME_PALETTES = {
@@ -78,8 +78,86 @@ export class OpenWorldGenerator {
       flatShading: true
     });
 
+    // Crisp shared procedural road texture (tiny 256x256, zero external assets, fast on low-end GPUs)
+    this.roadMaterial = this.createRoadMaterial();
+    this.intersectionMaterial = this.createIntersectionMaterial();
+
     this.waterMesh = null;
     this.buildWaterPlane();
+  }
+
+  createRoadMaterial() {
+    const cvs = document.createElement('canvas');
+    cvs.width = 256;
+    cvs.height = 256;
+    const ctx = cvs.getContext('2d');
+
+    // Asphalt base
+    ctx.fillStyle = '#2d3138';
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Subtle aggregate grain
+    for (let i = 0; i < 1600; i++) {
+      const gx = (i * 73) % 256;
+      const gy = (i * 137 + Math.floor(i / 4)) % 256;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.06)';
+      ctx.fillRect(gx, gy, 2, 2);
+    }
+
+    // Subtle outer gravel/shoulder border
+    ctx.fillStyle = '#4a4d52';
+    ctx.fillRect(0, 0, 10, 256);
+    ctx.fillRect(246, 0, 10, 256);
+
+    // Crisp solid white edge lines
+    ctx.fillStyle = '#eef2f6';
+    ctx.fillRect(14, 0, 7, 256);
+    ctx.fillRect(235, 0, 7, 256);
+
+    // Crisp dashed yellow center line
+    ctx.fillStyle = '#f2c94c';
+    ctx.fillRect(124, 24, 8, 96);
+    ctx.fillRect(124, 152, 8, 96);
+
+    const tex = new THREE.CanvasTexture(cvs);
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = 4;
+
+    return new THREE.MeshLambertMaterial({
+      map: tex,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2
+    });
+  }
+
+  createIntersectionMaterial() {
+    const cvs = document.createElement('canvas');
+    cvs.width = 128;
+    cvs.height = 128;
+    const ctx = cvs.getContext('2d');
+    ctx.fillStyle = '#2d3138';
+    ctx.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 600; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.06)';
+      ctx.fillRect((i * 41) % 128, (i * 89) % 128, 2, 2);
+    }
+    // Crosswalk bars on edges
+    ctx.fillStyle = 'rgba(238,242,246,0.75)';
+    for (let k = 14; k < 114; k += 18) {
+      ctx.fillRect(k, 4, 10, 12);
+      ctx.fillRect(k, 112, 10, 12);
+      ctx.fillRect(4, k, 12, 10);
+      ctx.fillRect(112, k, 12, 10);
+    }
+    const tex = new THREE.CanvasTexture(cvs);
+    return new THREE.MeshLambertMaterial({
+      map: tex,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3
+    });
   }
 
   setSeed(seedStr) {
@@ -114,6 +192,11 @@ export class OpenWorldGenerator {
   disposeChunk(chunk) {
     this.group.remove(chunk.group);
     chunk.mesh.geometry.dispose();
+    if (chunk.roadsGroup) {
+      chunk.roadsGroup.traverse((obj) => {
+        if (obj.geometry) obj.geometry.dispose();
+      });
+    }
     if (chunk.props) {
       chunk.props.traverse((obj) => {
         if (obj.geometry) obj.geometry.dispose();
@@ -136,13 +219,13 @@ export class OpenWorldGenerator {
     return BIOME_PALETTES[biome] || BIOME_PALETTES.alpine;
   }
 
-  // Domain-warped grid of endless winding roads
+  // Domain-warped grid of smooth, realistic sweeping highways
   getRoadWarpX(z) {
-    return Math.sin(z * 0.0044 + this.s1) * 52 + Math.sin(z * 0.0105 + this.s2) * 18;
+    return Math.sin(z * 0.0028 + this.s1) * 38 + Math.sin(z * 0.0062 + this.s2) * 10;
   }
 
   getRoadWarpZ(x) {
-    return Math.sin(x * 0.0044 + this.s3) * 52 + Math.sin(x * 0.0105 + this.s4) * 18;
+    return Math.sin(x * 0.0028 + this.s3) * 38 + Math.sin(x * 0.0062 + this.s4) * 10;
   }
 
   getRoadData(x, z) {
@@ -233,7 +316,7 @@ export class OpenWorldGenerator {
     const roadH = this.getRoadGradeHeight(x, z);
 
     // Flatten road corridor smoothly into the terrain
-    const blend = smoothstep(ROAD_HALF_WIDTH + CURB_WIDTH + 1.5, ROAD_HALF_WIDTH + 19, road.dist);
+    const blend = smoothstep(ROAD_HALF_WIDTH + SHOULDER_WIDTH, ROAD_HALF_WIDTH + 20, road.dist);
     return lerp(roadH, baseH, blend);
   }
 
@@ -250,7 +333,7 @@ export class OpenWorldGenerator {
     let surface = 'grass';
     if (road.dist <= ROAD_HALF_WIDTH) {
       surface = 'asphalt';
-    } else if (road.dist <= ROAD_HALF_WIDTH + CURB_WIDTH && road.curvature > 0.55 && !road.isIntersection) {
+    } else if (road.dist <= ROAD_HALF_WIDTH + SHOULDER_WIDTH && !road.isIntersection) {
       surface = 'curb';
     } else if (h <= WATER_LEVEL + 0.15) {
       surface = 'water';
@@ -321,22 +404,10 @@ export class OpenWorldGenerator {
 
       pos.setY(i, h);
 
-      // Compute vertex color
-      if (road.dist <= ROAD_HALF_WIDTH) {
-        const dash = Math.floor(Math.abs(road.alongCoord) / 9) % 2 === 0;
-        const isEdge = Math.abs(Math.abs(road.signedOffset) - (ROAD_HALF_WIDTH - 0.55)) < 0.7;
-        const isCenter = Math.abs(road.signedOffset) < 0.65 && dash && !road.isIntersection;
-        if (isCenter) {
-          this.tmpColor.copy(this.centerLineColor);
-        } else if (isEdge && !road.isIntersection) {
-          this.tmpColor.copy(this.lineColor);
-        } else {
-          const grain = hash2D(Math.floor(wx * 0.5), Math.floor(wz * 0.5), this.seed) > 0.5;
-          this.tmpColor.copy(grain ? this.asphaltColor : this.asphaltAltColor);
-        }
-      } else if (road.dist <= ROAD_HALF_WIDTH + CURB_WIDTH && road.curvature > 0.55 && !road.isIntersection) {
-        const stripe = Math.floor(Math.abs(road.alongCoord) / 3.5) % 2 === 0;
-        this.tmpColor.copy(stripe ? this.curbRed : this.curbWhite);
+      // Compute clean terrain vertex color (roads are rendered as crisp separate ribbon meshes!)
+      if (road.dist <= ROAD_HALF_WIDTH + SHOULDER_WIDTH + 2.0) {
+        // Subtle gravel/dirt verge under & beside the smooth asphalt ribbon
+        this.tmpColor.set('#6f746a');
       } else if (h < WATER_LEVEL + 1.4) {
         this.tmpColor.copy(pal.sand);
       } else if (h > 20 && biome === 'alpine') {
@@ -363,11 +434,142 @@ export class OpenWorldGenerator {
     mesh.receiveShadow = this.settings.shadows;
     group.add(mesh);
 
+    // Crisp smooth highway ribbon meshes inside this chunk
+    const roadsGroup = this.createChunkRoads(startX, startZ);
+    group.add(roadsGroup);
+
     // Lightweight instanced foliage & rocks
     const props = this.createChunkProps(cx, cz, startX, startZ);
     group.add(props);
 
-    return { group, mesh, props };
+    return { group, mesh, roadsGroup, props };
+  }
+
+  createChunkRoads(startX, startZ) {
+    const rGroup = new THREE.Group();
+    const endX = startX + CHUNK_SIZE;
+    const endZ = startZ + CHUNK_SIZE;
+    const pad = ROAD_HALF_WIDTH + 60;
+    const step = 8;
+    const uvScale = 0.042; // 1 tile per ~24m
+
+    // Find candidate N-S road lines (cellX = k * ROAD_SPACING)
+    const minKX = Math.floor((startX - pad) / ROAD_SPACING);
+    const maxKX = Math.ceil((endX + pad) / ROAD_SPACING);
+    const nsLines = [];
+
+    for (let k = minKX; k <= maxKX; k++) {
+      const cellX = k * ROAD_SPACING;
+      const pts = [];
+      for (let z = startZ; z <= endZ + step * 0.1; z += step) {
+        const zz = Math.min(z, endZ);
+        const rx = cellX - this.getRoadWarpX(zz);
+        if (rx >= startX - ROAD_HALF_WIDTH - 4 && rx <= endX + ROAD_HALF_WIDTH + 4) {
+          pts.push({ x: rx, z: zz, y: this.getRoadGradeHeight(rx, zz) + 0.09 });
+        }
+      }
+      if (pts.length >= 2) {
+        nsLines.push(cellX);
+        rGroup.add(this.buildRibbonMesh(pts, true, uvScale));
+      }
+    }
+
+    // Find candidate E-W road lines (cellZ = k * ROAD_SPACING)
+    const minKZ = Math.floor((startZ - pad) / ROAD_SPACING);
+    const maxKZ = Math.ceil((endZ + pad) / ROAD_SPACING);
+    const ewLines = [];
+
+    for (let k = minKZ; k <= maxKZ; k++) {
+      const cellZ = k * ROAD_SPACING;
+      const pts = [];
+      for (let x = startX; x <= endX + step * 0.1; x += step) {
+        const xx = Math.min(x, endX);
+        const rz = cellZ - this.getRoadWarpZ(xx);
+        if (rz >= startZ - ROAD_HALF_WIDTH - 4 && rz <= endZ + ROAD_HALF_WIDTH + 4) {
+          pts.push({ x: xx, z: rz, y: this.getRoadGradeHeight(xx, rz) + 0.095 });
+        }
+      }
+      if (pts.length >= 2) {
+        ewLines.push(cellZ);
+        rGroup.add(this.buildRibbonMesh(pts, false, uvScale));
+      }
+    }
+
+    // Clean intersection pads where N-S and E-W cross inside this chunk
+    for (const cellX of nsLines) {
+      for (const cellZ of ewLines) {
+        // Refine intersection point with 2 fast iterations
+        let ix = cellX - this.getRoadWarpX(cellZ);
+        let iz = cellZ - this.getRoadWarpZ(ix);
+        ix = cellX - this.getRoadWarpX(iz);
+        iz = cellZ - this.getRoadWarpZ(ix);
+        if (ix >= startX - 10 && ix <= endX + 10 && iz >= startZ - 10 && iz <= endZ + 10) {
+          const padSize = ROAD_HALF_WIDTH * 2.15;
+          const padGeo = new THREE.PlaneGeometry(padSize, padSize);
+          padGeo.rotateX(-Math.PI / 2);
+          const padMesh = new THREE.Mesh(padGeo, this.intersectionMaterial);
+          padMesh.position.set(ix, this.getRoadGradeHeight(ix, iz) + 0.12, iz);
+          padMesh.receiveShadow = this.settings.shadows;
+          rGroup.add(padMesh);
+        }
+      }
+    }
+
+    return rGroup;
+  }
+
+  buildRibbonMesh(pts, isNS, uvScale) {
+    const count = pts.length;
+    const positions = new Float32Array(count * 2 * 3);
+    const uvs = new Float32Array(count * 2 * 2);
+    const indices = [];
+
+    for (let i = 0; i < count; i++) {
+      const p = pts[i];
+      const prev = pts[Math.max(0, i - 1)];
+      const next = pts[Math.min(count - 1, i + 1)];
+      let tx = next.x - prev.x;
+      let tz = next.z - prev.z;
+      const len = Math.hypot(tx, tz) || 1;
+      tx /= len;
+      tz /= len;
+      // Perpendicular normal in XZ
+      const nx = -tz;
+      const nz = tx;
+
+      const vIdx = i * 2;
+      positions[vIdx * 3] = p.x - nx * ROAD_HALF_WIDTH;
+      positions[vIdx * 3 + 1] = p.y;
+      positions[vIdx * 3 + 2] = p.z - nz * ROAD_HALF_WIDTH;
+
+      positions[(vIdx + 1) * 3] = p.x + nx * ROAD_HALF_WIDTH;
+      positions[(vIdx + 1) * 3 + 1] = p.y;
+      positions[(vIdx + 1) * 3 + 2] = p.z + nz * ROAD_HALF_WIDTH;
+
+      const along = isNS ? p.z : p.x;
+      uvs[vIdx * 2] = 0;
+      uvs[vIdx * 2 + 1] = along * uvScale;
+      uvs[(vIdx + 1) * 2] = 1;
+      uvs[(vIdx + 1) * 2 + 1] = along * uvScale;
+
+      if (i < count - 1) {
+        const a = vIdx;
+        const b = vIdx + 1;
+        const c = vIdx + 2;
+        const d = vIdx + 3;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+
+    const mesh = new THREE.Mesh(geo, this.roadMaterial);
+    mesh.receiveShadow = this.settings.shadows;
+    return mesh;
   }
 
   createChunkProps(cx, cz, startX, startZ) {
