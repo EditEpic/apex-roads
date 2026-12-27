@@ -126,6 +126,7 @@ export class OpenWorldGenerator {
 
     return new THREE.MeshLambertMaterial({
       map: tex,
+      side: THREE.DoubleSide,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2
@@ -154,6 +155,7 @@ export class OpenWorldGenerator {
     const tex = new THREE.CanvasTexture(cvs);
     return new THREE.MeshLambertMaterial({
       map: tex,
+      side: THREE.DoubleSide,
       polygonOffset: true,
       polygonOffsetFactor: -3,
       polygonOffsetUnits: -3
@@ -315,9 +317,10 @@ export class OpenWorldGenerator {
     const baseH = this.getBaseHeight(x, z);
     const roadH = this.getRoadGradeHeight(x, z);
 
-    // Flatten road corridor smoothly into the terrain
-    const blend = smoothstep(ROAD_HALF_WIDTH + SHOULDER_WIDTH, ROAD_HALF_WIDTH + 20, road.dist);
-    return lerp(roadH, baseH, blend);
+    // Flatten road corridor cleanly slightly under the asphalt ribbon so triangles never poke through
+    const blend = smoothstep(ROAD_HALF_WIDTH + SHOULDER_WIDTH + 1.5, ROAD_HALF_WIDTH + 22, road.dist);
+    const depressedRoad = roadH - (road.dist < ROAD_HALF_WIDTH + 1.0 ? 0.18 : 0.04);
+    return lerp(depressedRoad, baseH, blend);
   }
 
   getSurfaceInfo(x, z) {
@@ -404,11 +407,8 @@ export class OpenWorldGenerator {
 
       pos.setY(i, h);
 
-      // Compute clean terrain vertex color (roads are rendered as crisp separate ribbon meshes!)
-      if (road.dist <= ROAD_HALF_WIDTH + SHOULDER_WIDTH + 2.0) {
-        // Subtle gravel/dirt verge under & beside the smooth asphalt ribbon
-        this.tmpColor.set('#6f746a');
-      } else if (h < WATER_LEVEL + 1.4) {
+      // Compute clean natural terrain vertex color (no gray blobs; crisp road ribbons sit on top!)
+      if (h < WATER_LEVEL + 1.4) {
         this.tmpColor.copy(pal.sand);
       } else if (h > 20 && biome === 'alpine') {
         this.tmpColor.copy(pal.snow);
@@ -465,7 +465,7 @@ export class OpenWorldGenerator {
         const zz = Math.min(z, endZ);
         const rx = cellX - this.getRoadWarpX(zz);
         if (rx >= startX - ROAD_HALF_WIDTH - 4 && rx <= endX + ROAD_HALF_WIDTH + 4) {
-          pts.push({ x: rx, z: zz, y: this.getRoadGradeHeight(rx, zz) + 0.09 });
+          pts.push({ x: rx, z: zz, y: this.getRoadGradeHeight(rx, zz) + 0.14 });
         }
       }
       if (pts.length >= 2) {
@@ -486,7 +486,7 @@ export class OpenWorldGenerator {
         const xx = Math.min(x, endX);
         const rz = cellZ - this.getRoadWarpZ(xx);
         if (rz >= startZ - ROAD_HALF_WIDTH - 4 && rz <= endZ + ROAD_HALF_WIDTH + 4) {
-          pts.push({ x: xx, z: rz, y: this.getRoadGradeHeight(xx, rz) + 0.095 });
+          pts.push({ x: xx, z: rz, y: this.getRoadGradeHeight(xx, rz) + 0.15 });
         }
       }
       if (pts.length >= 2) {
@@ -508,7 +508,7 @@ export class OpenWorldGenerator {
           const padGeo = new THREE.PlaneGeometry(padSize, padSize);
           padGeo.rotateX(-Math.PI / 2);
           const padMesh = new THREE.Mesh(padGeo, this.intersectionMaterial);
-          padMesh.position.set(ix, this.getRoadGradeHeight(ix, iz) + 0.12, iz);
+          padMesh.position.set(ix, this.getRoadGradeHeight(ix, iz) + 0.18, iz);
           padMesh.receiveShadow = this.settings.shadows;
           rGroup.add(padMesh);
         }
@@ -557,7 +557,8 @@ export class OpenWorldGenerator {
         const b = vIdx + 1;
         const c = vIdx + 2;
         const d = vIdx + 3;
-        indices.push(a, c, b, b, c, d);
+        // Counter-clockwise winding when viewed from above so normals point UP (+Y)
+        indices.push(a, b, c, b, d, c);
       }
     }
 
