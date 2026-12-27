@@ -147,17 +147,17 @@ export class F1Physics {
     if (Math.abs(rawSteer) < deadzone) rawSteer = 0;
     const shapedSteer = Math.sign(rawSteer) * Math.pow(Math.abs(rawSteer), lin);
 
-    const steerRate = rawSteer !== 0 ? 5.2 * sens : 7.5 * retSpeed;
-    const targetSteer = shapedSteer * clamp(0.65 * sens, 0.25, 1.35);
+    const steerRate = rawSteer !== 0 ? 7.2 * sens : 10.5 * retSpeed;
+    const targetSteer = shapedSteer * clamp(0.75 * sens, 0.3, 1.4);
     this.steerAngle = lerp(this.steerAngle, targetSteer, clamp(dt * steerRate, 0, 1));
 
     const throttle = clamp(input.throttle * (this.settings.throttleSensitivity ?? 1.0), 0, 1);
     const brake = clamp(input.brake * (this.settings.brakeSensitivity ?? 1.0), 0, 1);
     this.clutch = this.settings.transmission === 'manual' ? (input.clutch ? 1 : 0) : 0;
 
-    // Speed-sensitive steering lock (keeps F1 stable at 320 km/h!)
-    const speedFactor = 1 / (1 + this.speedMs * 0.024);
-    const maxWheelSteer = 0.44 * clamp(speedFactor + 0.28, 0.32, 1.0);
+    // Crisp speed-sensitive steering lock (nimble in slow corners, rock-solid at 320 km/h)
+    const speedFactor = 1 / (1 + this.speedMs * 0.019);
+    const maxWheelSteer = 0.50 * clamp(speedFactor + 0.30, 0.34, 1.0);
     const effectiveSteer = clamp(this.steerAngle, -1, 1) * maxWheelSteer;
 
     // DRS availability
@@ -226,12 +226,12 @@ export class F1Physics {
       const wheelRpm = (Math.abs(this.forwardSpeed) / (2 * Math.PI * WHEEL_RADIUS)) * 60;
       const coupledRpm = wheelRpm * totalRatio;
       const blended = Math.max(this.car.idleRpm, coupledRpm);
-      // Allow clutch slip off the line when moving slowly
-      if (Math.abs(this.forwardSpeed) < 12 && throttle > 0.1) {
-        const launchRpm = this.car.idleRpm + throttle * (this.car.maxRpm * 0.52);
-        this.rpm = lerp(this.rpm, Math.max(blended, launchRpm), dt * 9.0);
+      // Crisp clutch slip only at launch (< 6 m/s) so every gear feels tightly connected!
+      if (Math.abs(this.forwardSpeed) < 6 && throttle > 0.1) {
+        const launchRpm = this.car.idleRpm + throttle * (this.car.maxRpm * 0.38);
+        this.rpm = lerp(this.rpm, Math.max(blended, launchRpm), dt * 11.0);
       } else {
-        this.rpm = lerp(this.rpm, blended, dt * 14.0);
+        this.rpm = lerp(this.rpm, blended, dt * 19.0);
       }
     }
 
@@ -291,23 +291,23 @@ export class F1Physics {
 
     const netForwardAccel = (driveForce + engineBrake + brakeForce + dragForce) / this.car.massKg;
 
-    // Steering & lateral cornering force
-    const driftMult = this.settings.driftAssist ? 0.62 : 1.0;
+    // Steering & lateral cornering force (snappy GTA-SA arcade-sim feel!)
+    const driftMult = this.settings.driftAssist ? 0.58 : 1.0;
+    const trailBrakeBoost = 1 + brake * 0.18;
     const desiredTurnRate =
       Math.abs(this.forwardSpeed) > 0.4
-        ? (this.forwardSpeed / 3.1) * Math.tan(effectiveSteer) * clamp(effectiveGrip * 0.62, 0.55, 1.35)
+        ? (this.forwardSpeed / 2.75) * Math.tan(effectiveSteer) * clamp(effectiveGrip * 0.68, 0.62, 1.48) * trailBrakeBoost
         : 0;
 
-    const maxYawRate = (this.settings.esc ? 2.25 : 3.2) * (0.6 + surfaceGrip * 0.45);
+    const maxYawRate = (this.settings.esc ? 2.55 : 3.55) * (0.65 + surfaceGrip * 0.42);
     const targetYaw = clamp(desiredTurnRate, -maxYawRate, maxYawRate);
-    const yawResp = this.settings.esc ? 8.5 : 5.5;
-    this.yawRate = lerp(this.yawRate, targetYaw, clamp(dt * yawResp * (this.grounded ? 1 : 0.15), 0, 1));
+    const yawResp = this.settings.esc ? 12.0 : 8.2;
+    this.yawRate = lerp(this.yawRate, targetYaw, clamp(dt * yawResp * (this.grounded ? 1 : 0.18), 0, 1));
     this.yaw += this.yawRate * dt;
 
-    // Update forward/lateral velocity with tire grip
+    // Update forward/lateral velocity with responsive tire grip
     this.forwardSpeed += netForwardAccel * dt;
-    // Apply lateral damping (slip angle physics)
-    const latGrip = clamp(effectiveGrip * 4.8 * driftMult * (this.grounded ? 1 : 0.05), 0.2, 14.0);
+    const latGrip = clamp(effectiveGrip * 5.8 * driftMult * (this.grounded ? 1 : 0.06), 0.25, 16.5);
     const prevLat = this.lateralSpeed;
     // Rotate current velocity into new heading
     const newSin = Math.sin(this.yaw);
