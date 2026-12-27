@@ -1034,6 +1034,69 @@ kbd {
   border-color: rgba(31, 224, 116, 0.45) !important;
 }
 
+/* F1 25 Damage Diagram & ERS Battery Bar */
+.dmg-diagram-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(255,255,255,0.08);
+}
+
+.dmg-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  font-family: ui-monospace, monospace;
+  color: var(--text-muted);
+}
+
+.dmg-stats span {
+  color: var(--green);
+}
+
+.badge.ers-on {
+  background: rgba(255, 223, 56, 0.16);
+  color: #ffdf38;
+  border-color: rgba(255, 223, 56, 0.45);
+}
+
+.ers-row {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 10px;
+  font-weight: 800;
+  font-family: ui-monospace, monospace;
+  color: #ffdf38;
+}
+
+.ers-label b {
+  color: #fff;
+  background: rgba(255,223,56,0.22);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.ers-track {
+  flex: 1;
+  height: 7px;
+  background: rgba(255,255,255,0.1);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.ers-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #ffdf38, #00e5ff);
+  border-radius: 999px;
+  transition: width 0.08s linear;
+}
+
 /* Live Race Lap Timer Pill */
 .race-hud {
   position: absolute;
