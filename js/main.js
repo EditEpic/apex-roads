@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { F1_CARS, getCarById } from './data/cars.js?v=2026b';
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, applyQualityPreset } from './data/settings.js';
-import { OpenWorldGenerator } from './world/worldGen.js?v=sa_state';
+import { OpenWorldGenerator } from './world/worldGen.js?v=sa_details';
 import { buildF1CarMesh } from './car/carModel.js';
 import { F1Physics } from './car/physics.js?v=lossantos';
 import { F1EngineAudio } from './audio/engineAudio.js?v=lossantos';
@@ -501,7 +501,41 @@ const SETTINGS_SCHEMA = {
       key: 'weather', type: 'select', label: 'Weather', desc: 'Adjust visibility and rain.',
       options: [['clear', 'Clear Sky'], ['overcast', 'Overcast'], ['rain', 'Rain'], ['fog', 'Thick Fog']]
     },
-    { key: 'seed', type: 'text', label: 'World Seed', desc: 'Enter any text to generate a new infinite open world.', rebuildWorld: true }
+    { key: 'seed', type: 'text', label: 'World Seed', desc: 'Enter any text to generate a new infinite open world.', rebuildWorld: true },
+    {
+      key: 'fastTravel', type: 'select', label: 'Fast Travel Landmark', desc: 'Jump instantly to any iconic San Andreas district.',
+      options: [
+        ['', '— Select Destination —'],
+        ['downtown', 'Downtown Los Santos (Maze Bank)'],
+        ['vinewood', 'Vinewood Sign & Hills'],
+        ['pier', 'Santa Maria Beach & Pier'],
+        ['grove', 'Grove Street / Ganton'],
+        ['airport', 'LSIA Speed Runway (620m)'],
+        ['chiliad', 'Mount Chiliad Base'],
+        ['san_fierro', 'San Fierro (Gant Bridge)'],
+        ['venturas', 'Las Venturas Strip (Pyramid)']
+      ],
+      onChange: (val) => {
+        const spots = {
+          downtown: [0, 0, 0],
+          vinewood: [0, 320, 0],
+          pier: [-390, 0, -Math.PI / 2],
+          grove: [340, 0, Math.PI / 2],
+          airport: [-240, -460, Math.PI / 2],
+          chiliad: [-780, -320, 0],
+          san_fierro: [-880, 740, 0],
+          venturas: [320, 820, 0]
+        };
+        const sp = spots[val];
+        if (sp) {
+          const info = world.getSurfaceInfo(sp[0], sp[1]);
+          physics.spawn(sp[0], info.height + 0.6, sp[1], sp[2]);
+          world.update(sp[0], sp[1]);
+          showToast(`ARRIVED: ${val.toUpperCase()}`, 'perfect');
+          closeModal('settings-modal');
+        }
+      }
+    }
   ]
 };
 
