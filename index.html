@@ -105,6 +105,7 @@
     <div class="hud-top-left">
       <div class="hud-pill-row">
         <button id="btn-hud-garage" class="hud-btn" title="Garage (G)">GARAGE</button>
+        <button id="btn-hud-map" class="hud-btn" title="World Map (Tab)">MAP</button>
         <button id="btn-hud-circuits" class="hud-btn" title="F1 Racing Circuits">CIRCUITS</button>
         <button id="btn-hud-team" class="hud-btn" title="Team Multiplayer (L)">TEAM</button>
         <button id="btn-hud-settings" class="hud-btn" title="Settings (P / Esc)">SETTINGS</button>
@@ -131,8 +132,8 @@
     </div>
     <div id="shift-toast" class="shift-toast" aria-live="polite"></div>
 
-    <!-- Top Right: Minimap -->
-    <div id="minimap-wrap" class="minimap-wrap">
+    <!-- Top Right: Minimap (click to open full map!) -->
+    <div id="minimap-wrap" class="minimap-wrap" style="pointer-events:auto;cursor:pointer;" title="Click to open World Map (Tab)">
       <canvas id="minimap" width="150" height="150"></canvas>
       <div id="hud-coords" class="minimap-coords">0, 0</div>
     </div>
@@ -239,6 +240,37 @@
     </div>
   </div>
 
+  <!-- Interactive Full-Screen GTA-Style World Map Modal -->
+  <div id="map-modal" class="modal hidden">
+    <div class="modal-card modal-map">
+      <div class="modal-header">
+        <div>
+          <h2>SAN ANDREAS WORLD MAP</h2>
+          <p class="modal-sub">Click any location icon to set a GPS waypoint, or click Fast Travel to teleport straight there.</p>
+        </div>
+        <button class="icon-close" data-close="map-modal">✕</button>
+      </div>
+      <div class="map-layout">
+        <canvas id="world-map-canvas" width="560" height="560"></canvas>
+        <div class="map-sidebar">
+          <div class="map-selected-box">
+            <div id="map-sel-icon" class="map-sel-icon">📍</div>
+            <div>
+              <div id="map-sel-name" class="map-sel-name">Select a Location</div>
+              <div id="map-sel-dist" class="map-sel-dist">Click any icon or spot on the map</div>
+            </div>
+          </div>
+          <div class="map-sel-actions">
+            <button id="btn-map-waypoint" class="btn btn-secondary btn-sm">Set Waypoint</button>
+            <button id="btn-map-tp" class="btn btn-primary btn-sm">Fast Travel</button>
+          </div>
+          <div class="map-legend-title">LOCATIONS</div>
+          <div id="map-poi-list" class="map-poi-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Team Multiplayer Modal -->
   <div id="team-modal" class="modal hidden">
     <div class="modal-card modal-team">
@@ -317,6 +349,6 @@
   </div>
   <!-- END AADS AD UNIT 2467369 -->
 
-  <script type="module" src="js/main.js?v=sa_1to2"></script>
+  <script type="module" src="js/main.js?v=gta_map"></script>
 </body>
 </html>
