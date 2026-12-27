@@ -38,15 +38,46 @@ export class F1Physics {
     this.lateralSpeed = 0;
     this.steerAngle = 0;
 
+    // F1 25 ERS & Damage Systems
+    this.ersCharge = 100;       // 0 - 100% battery SoC
+    this.ersMode = 'MEDIUM';    // NONE | MEDIUM | HOTLAP | OVERTAKE
+    this.ersDeploying = false;
+    this.overtakeHeld = false;
+    this.damage = {
+      frontWing: 0, // 0 = pristine, 1 = destroyed
+      rearWing: 0,
+      floor: 0,
+      engine: 0,
+      tires: [0, 0, 0, 0] // FL, FR, RL, RR wear (0..1)
+    };
+    this.lastImpactTime = 0;
+
     // Events pushed out to main loop / audio
     this.onShift = null; // (newGear, quality, isUpshift)
     this.onRevLimit = null;
+    this.onDamage = null;
   }
 
   setCar(carSpec) {
     this.car = carSpec;
     if (this.gear > carSpec.gears.length) this.gear = carSpec.gears.length;
     this.rpm = Math.max(carSpec.idleRpm, Math.min(this.rpm, carSpec.maxRpm));
+  }
+
+  repairAll() {
+    this.damage.frontWing = 0;
+    this.damage.rearWing = 0;
+    this.damage.floor = 0;
+    this.damage.engine = 0;
+    this.damage.tires = [0, 0, 0, 0];
+    this.ersCharge = 100;
+  }
+
+  cycleErsMode() {
+    const modes = ['NONE', 'MEDIUM', 'HOTLAP', 'OVERTAKE'];
+    const idx = modes.indexOf(this.ersMode);
+    this.ersMode = modes[(idx + 1) % modes.length];
+    return this.ersMode;
   }
 
   spawn(x, y, z, yaw = 0) {
@@ -64,6 +95,7 @@ export class F1Physics {
     this.rpm = this.car.idleRpm;
     this.drsActive = false;
     this.grounded = true;
+    this.repairAll();
   }
 
   getGearRatio(g) {
@@ -235,23 +267,45 @@ export class F1Physics {
       }
     }
 
-    // Rev limiter bounce
+    // Rev limiter bounce + slight engine wear if held on redline
     this.revLimitCut = false;
     if (this.settings.revLimiter && this.rpm >= this.car.maxRpm * 0.992) {
       this.revLimitCut = (performance.now() % 75) < 38;
       this.rpm = this.car.maxRpm * (this.revLimitCut ? 0.955 : 0.992);
+      this.damage.engine = clamp(this.damage.engine + dt * 0.015, 0, 1);
       if (this.onRevLimit && this.revLimitCut) this.onRevLimit();
     }
 
+    // ---- F1 25 ERS Deployment & Braking Regeneration ----
+    const wantOvertake = this.overtakeHeld || this.ersMode === 'OVERTAKE';
+    let ersPowerMult = 1.0;
+    this.ersDeploying = false;
+    if (throttle > 0.25 && this.forwardSpeed > 10 && this.ersCharge > 1.5 && this.ersMode !== 'NONE') {
+      const drainRate = wantOvertake ? 16.5 : this.ersMode === 'HOTLAP' ? 10.5 : 4.2;
+      this.ersCharge = Math.max(0, this.ersCharge - drainRate * dt);
+      ersPowerMult = wantOvertake ? 1.24 : this.ersMode === 'HOTLAP' ? 1.15 : 1.07;
+      this.ersDeploying = true;
+    } else if (brake > 0.1 || (throttle < 0.08 && this.speedMs > 12)) {
+      // MGU-K harvest under braking & coasting
+      const regenRate = (brake > 0.1 ? 15.0 : 5.5) * clamp(this.speedMs / 60, 0.3, 1.3);
+      this.ersCharge = Math.min(100, this.ersCharge + regenRate * dt);
+    }
+
+    // ---- Tire Wear & Aero Damage Impact on Grip ----
+    const avgTireWear = (this.damage.tires[0] + this.damage.tires[1] + this.damage.tires[2] + this.damage.tires[3]) / 4;
+    const tireGripFactor = 1.0 - avgTireWear * 0.36;
+    const aeroLoss = this.damage.frontWing * 0.28 + this.damage.rearWing * 0.24 + this.damage.floor * 0.20;
+    const engineHealthFactor = 1.0 - this.damage.engine * 0.25;
+
     // Longitudinal forces
     const aeroDownforce =
-      0.00048 * this.car.downforce * (this.settings.downforceScale ?? 1.0) * (this.drsActive ? 0.78 : 1.0) * this.speedMs * this.speedMs;
-    const effectiveGrip = (this.car.baseGrip * surfaceGrip) + aeroDownforce * 0.9;
+      0.00055 * this.car.downforce * (1 - aeroLoss) * (this.settings.downforceScale ?? 1.0) * (this.drsActive ? 0.76 : 1.0) * this.speedMs * this.speedMs;
+    const effectiveGrip = (this.car.baseGrip * surfaceGrip * tireGripFactor) + aeroDownforce * 0.95;
 
     let driveForce = 0;
     if (this.gear !== 0 && this.clutch < 0.5 && this.shiftTimer <= 0 && !this.revLimitCut && this.grounded) {
       const torqueCurve = this.getTorqueMultiplier(this.rpm);
-      let wheelTorque = this.car.peakTorqueNm * torqueCurve * throttle * totalRatio;
+      let wheelTorque = this.car.peakTorqueNm * torqueCurve * throttle * totalRatio * ersPowerMult * engineHealthFactor;
 
       // Traction Control System (TCS) prevents excessive wheelspin
       const maxTractionForce = this.car.massKg * 9.81 * effectiveGrip * 1.18;
@@ -329,6 +383,14 @@ export class F1Physics {
       !this.settings.tcs && this.gear === 1 && throttle > 0.7 && this.speedMs < 22 ? 0.55 : 0;
     this.tireSlip = clamp(this.slipAngle * 2.2 + wheelSpin + (Math.abs(prevLat) > 6 ? 0.3 : 0), 0, 1);
 
+    // Progressive tire wear from high slip, braking & off-road surfaces
+    const wearMult = surf.surface === 'asphalt' ? 1.0 : surf.surface === 'curb' ? 1.6 : 3.2;
+    const baseWear = (0.002 + this.tireSlip * 0.014 + brake * 0.008) * (this.speedMs / 65) * wearMult * dt;
+    this.damage.tires[0] = clamp(this.damage.tires[0] + baseWear * (this.steerAngle < 0 ? 1.25 : 0.85), 0, 1);
+    this.damage.tires[1] = clamp(this.damage.tires[1] + baseWear * (this.steerAngle > 0 ? 1.25 : 0.85), 0, 1);
+    this.damage.tires[2] = clamp(this.damage.tires[2] + baseWear * (throttle > 0.7 ? 1.2 : 0.85), 0, 1);
+    this.damage.tires[3] = clamp(this.damage.tires[3] + baseWear * (throttle > 0.7 ? 1.2 : 0.85), 0, 1);
+
     // Move horizontally
     this.x += this.vx * dt;
     this.z += this.vz * dt;
@@ -343,6 +405,14 @@ export class F1Physics {
       this.vy -= 22.0 * dt;
       this.y += this.vy * dt;
       if (this.y <= floorY) {
+        if (this.vy < -7.5) {
+          // Heavy bottoming impact damages floor & wings!
+          const sev = clamp((-this.vy - 7.5) / 14, 0.05, 0.35);
+          this.damage.floor = clamp(this.damage.floor + sev, 0, 1);
+          this.damage.frontWing = clamp(this.damage.frontWing + sev * 0.65, 0, 1);
+          this.damage.rearWing = clamp(this.damage.rearWing + sev * 0.45, 0, 1);
+          if (this.onDamage) this.onDamage('FLOOR / WING IMPACT');
+        }
         this.y = floorY;
         this.vy = 0;
         this.grounded = true;
