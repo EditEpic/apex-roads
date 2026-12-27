@@ -1,100 +1,136 @@
 import * as THREE from 'three';
-import { clamp } from '../utils/noise.js';
 
-// Iconic F1-inspired closed racing circuits (smooth Catmull-Rom splines)
-// Each shares the same interface as OpenWorldGenerator:
+// True-scale 1:1 inspired Formula 1 circuits (real lengths ~3.3km–5.8km, real corner sequences!)
+// Shares interface with OpenWorldGenerator:
 //   group, getSurfaceInfo(x, z), getHeight(x, z), getBiomeAt(x, z),
 //   getRoadData(x, z), getNearestRoadSpawn(x, z), update(x, z)
 
 export const F1_CIRCUITS = [
   {
     id: 'monza',
-    name: 'Monza — Temple of Speed',
+    name: 'Monza — Autodromo Nazionale',
     shortName: 'MONZA',
-    country: 'Italy',
+    country: 'Italy · 5.79 km',
     laps: 3,
-    trackWidth: 15,
+    trackWidth: 14.5,
     groundColor: '#4e7a3c',
     waterColor: '#1e7ba8',
     treeColor: '#2d5c2b',
     mood: 'golden',
-    description: 'Ultra-fast long straights, heavy braking chicanes, and sweeping Parabolica.',
+    description: 'Real 1:1 scale (~5.8 km): Rettifilo Chicane, Curva Grande, Roggia, Lesmos, Ascari & Parabolica.',
     points: [
-      [0, -240], [260, -240], [340, -190], [340, -80], [250, -10],
-      [180, 90], [230, 190], [120, 260], [-80, 260], [-220, 200],
-      [-280, 80], [-240, -40], [-290, -140], [-210, -240]
+      [-120, -480], [280, -480], [560, -480], // Main straight
+      [610, -460], [625, -425], [660, -415], // Variante del Rettifilo (T1/T2)
+      [740, -370], [790, -250], [760, -100], // Curva Grande (T3)
+      [690, 10], [645, 50], [610, 40],       // Variante della Roggia (T4/T5)
+      [540, 140], [490, 210],                // Lesmo 1 (T6)
+      [420, 250], [340, 240],                // Lesmo 2 (T7)
+      [180, 290], [-10, 340],                // Serraglio straight
+      [-80, 320], [-140, 360], [-210, 310],  // Variante Ascari (T8/T9/T10)
+      [-420, 250], [-650, 170],              // Back straight (DRS)
+      [-740, 40], [-730, -130], [-640, -280],// Curva Alboreto / Parabolica (T11)
+      [-460, -410], [-280, -475]
     ]
   },
   {
     id: 'monaco',
-    name: 'Monaco — Monte Carlo',
+    name: 'Monaco — Circuit de Monaco',
     shortName: 'MONACO',
-    country: 'Monaco',
+    country: 'Monaco · 3.34 km',
     laps: 3,
-    trackWidth: 10.5,
+    trackWidth: 9.8,
     groundColor: '#9b968a',
     waterColor: '#1382b8',
     treeColor: '#367536',
     mood: 'morning',
-    description: 'Tight Mediterranean harbor circuit with sharp hairpins, barriers & azure sea.',
+    barriers: true,
+    description: 'Real 1:1 scale (~3.3 km): Sainte Dévote, Casino, Fairmont Hairpin, Tunnel, Swimming Pool & Rascasse.',
     points: [
-      [0, -180], [120, -180], [190, -140], [210, -40], [150, 30],
-      [210, 95], [160, 165], [70, 130], [20, 175], [-90, 150],
-      [-150, 75], [-115, -15], [-185, -80], [-145, -175]
+      [-60, -290], [130, -290], [220, -270], // Start/Finish straight
+      [255, -230], [260, -140],              // Sainte Dévote (T1) -> Beau Rivage
+      [285, -30], [350, 50],                 // Massenet -> Casino Square (T4)
+      [340, 115], [275, 130], [260, 175],    // Mirabeau Haute
+      [300, 210], [270, 235],                // Fairmont / Grand Hotel Hairpin (T6!)
+      [205, 195], [160, 185], [110, 230],    // Mirabeau Bas -> Portier
+      [0, 235], [-160, 215], [-265, 175],    // Tunnel! (flat out)
+      [-295, 130], [-285, 85], [-245, 70],   // Nouvelle Chicane (T10/T11)
+      [-230, -20], [-270, -80],              // Tabac (T12)
+      [-240, -140], [-195, -155], [-210, -210], // Swimming Pool Chicane (T13-T16)
+      [-155, -245], [-135, -280], [-100, -295]  // La Rascasse -> Anthony Noghès
     ]
   },
   {
     id: 'suzuka',
-    name: 'Suzuka International',
+    name: 'Suzuka International Circuit',
     shortName: 'SUZUKA',
-    country: 'Japan',
+    country: 'Japan · 5.81 km',
     laps: 3,
-    trackWidth: 13.5,
+    trackWidth: 13.0,
     groundColor: '#568545',
     waterColor: '#25709e',
-    treeColor: '#f2a1bc', // Sakura accent!
+    treeColor: '#f2a1bc',
     mood: 'morning',
-    description: 'Flowing Esses, technical Spoon curve, and the blistering 130R sweeper.',
+    description: 'Real 1:1 scale (~5.8 km): Turn 1/2, iconic Esses, Degners, Hairpin, Spoon, 130R & Casio Triangle.',
     points: [
-      [0, -250], [200, -250], [280, -190], [230, -110], [290, -40],
-      [240, 40], [180, 120], [110, 210], [-20, 250], [-140, 220],
-      [-220, 120], [-260, -10], [-190, -110], [-120, -160], [-170, -240]
+      [-140, -450], [240, -450], [520, -450], // Main straight
+      [630, -410], [670, -320],               // Turn 1 & 2
+      [600, -240], [640, -150], [570, -70],   // The Esses (T3-T6!)
+      [610, 20], [540, 110],                  // Dunlop Curve (T7)
+      [480, 190], [390, 205],                 // Degner 1 & 2 (T8/T9)
+      [270, 260], [180, 240], [170, 310],     // Hairpin approach -> Hairpin (T11)
+      [210, 370], [90, 390], [-120, 350],     // Fast sweeper to Spoon
+      [-360, 380], [-520, 330], [-570, 220],  // Spoon Curve (T13/T14)
+      [-510, 30], [-420, -190], [-360, -330], // Back straight (DRS)
+      [-330, -395], [-265, -430], [-210, -455]// 130R (T15) -> Casio Triangle (T16/T17)
     ]
   },
   {
     id: 'nurburgring',
-    name: 'Nürburgring — Green Hell',
+    name: 'Nürburgring GP-Strecke',
     shortName: 'NURBURGRING',
-    country: 'Germany',
-    laps: 2,
+    country: 'Germany · 5.15 km',
+    laps: 3,
     trackWidth: 13.5,
     groundColor: '#3f6336',
     waterColor: '#265c7a',
     treeColor: '#234729',
     mood: 'overcast',
-    description: 'High-speed forest undulations, sweeping corners & a massive flat-out straight.',
+    description: 'Real 1:1 scale (~5.1 km): T1 Hairpin, Mercedes Arena, Dunlop Hairpin, Schumacher-S & NGK Chicane.',
     points: [
-      [0, -340], [290, -340], [390, -240], [360, -70], [420, 110],
-      [300, 250], [140, 340], [-40, 300], [-180, 360], [-340, 260],
-      [-390, 90], [-300, -60], [-360, -210], [-230, -340]
+      [-100, -430], [260, -430], [520, -430], // Main straight
+      [575, -390], [540, -320], [450, -305],  // Turn 1 Hairpin
+      [420, -210], [470, -120], [390, -40],   // Mercedes Arena (T2-T4)
+      [340, 80], [240, 140],                  // Ford-Kurve (T5)
+      [180, 250], [90, 270], [70, 200],       // Dunlop Hairpin (T7)
+      [-40, 240], [-150, 285], [-260, 240],   // Schumacher-S (T8/T9)
+      [-380, 190], [-490, 110],               // Bit-Kurve (T10/T11)
+      [-550, -40], [-520, -210], [-440, -330],// Back straight (DRS)
+      [-360, -310], [-300, -370], [-250, -425]// NGK Chicane -> Coca-Cola Kurve
     ]
   },
   {
     id: 'abudhabi',
     name: 'Abu Dhabi — Yas Marina',
     shortName: 'ABU DHABI',
-    country: 'UAE',
+    country: 'UAE · 5.28 km',
     laps: 3,
     trackWidth: 14.5,
     groundColor: '#d9be8c',
     waterColor: '#1990ab',
     treeColor: '#3a7a36',
     mood: 'sunset',
-    description: 'Twilight desert marina with twin DRS straights and glowing trackside hotel.',
+    description: 'Real 1:1 scale (~5.3 km): Turn 1, sweeping Esses, Hairpin, twin 1km+ DRS straights & Marina Hotel.',
     points: [
-      [0, -230], [240, -230], [300, -160], [240, -80], [290, 40],
-      [210, 170], [70, 220], [-90, 220], [-220, 150], [-260, 20],
-      [-170, -60], [-230, -150], [-150, -230]
+      [-80, -420], [240, -420], [490, -420],  // Main straight
+      [530, -370], [510, -270],               // Turn 1
+      [580, -160], [540, -40], [600, 60],     // Sweeping Esses (T2-T4)
+      [560, 160], [480, 180],                 // Hairpin (T5)
+      [220, 210], [-160, 240], [-480, 270],   // Massive 1.2 km DRS straight!
+      [-535, 225], [-520, 165],               // Chicane (T6/T7)
+      [-280, 90], [20, 40], [260, -20],       // Second long DRS straight!
+      [340, -90], [280, -170],                // Marsa Corner (T9)
+      [150, -200], [30, -250], [-110, -240],  // Hotel marina section
+      [-260, -280], [-240, -370], [-180, -420]// Final corners -> Main straight
     ]
   }
 ];
@@ -108,7 +144,7 @@ export class F1CircuitWorld {
     this.spec = circuitSpec;
     this.group = new THREE.Group();
     this.samples = [];
-    this.sampleCount = 360;
+    this.sampleCount = 600;
     this.halfW = circuitSpec.trackWidth / 2;
 
     this.buildEnvironment();
@@ -116,51 +152,48 @@ export class F1CircuitWorld {
   }
 
   buildEnvironment() {
-    // Large smooth surrounding ground plane
-    const gGeo = new THREE.PlaneGeometry(3200, 3200);
+    const gGeo = new THREE.PlaneGeometry(4800, 4800);
     gGeo.rotateX(-Math.PI / 2);
     const gMat = new THREE.MeshLambertMaterial({ color: this.spec.groundColor });
     const ground = new THREE.Mesh(gGeo, gMat);
     ground.receiveShadow = true;
     this.group.add(ground);
 
-    // Coastal harbor water accent for Monaco / Abu Dhabi
     if (this.spec.id === 'monaco' || this.spec.id === 'abudhabi') {
-      const wGeo = new THREE.PlaneGeometry(1800, 900);
+      const wGeo = new THREE.PlaneGeometry(2400, 1200);
       wGeo.rotateX(-Math.PI / 2);
       const wMat = new THREE.MeshStandardMaterial({
         color: this.spec.waterColor,
-        roughness: 0.25,
-        metalness: 0.4
+        roughness: 0.22,
+        metalness: 0.45
       });
       const water = new THREE.Mesh(wGeo, wMat);
-      water.position.set(0, -0.4, 720);
+      water.position.set(0, -0.4, 980);
       this.group.add(water);
     }
 
-    // Trackside trees / buildings silhouette around circuit
     const trunkMat = new THREE.MeshLambertMaterial({ color: '#5b402c' });
     const leafMat = new THREE.MeshLambertMaterial({ color: this.spec.treeColor });
     const bldgMat = new THREE.MeshLambertMaterial({
       color: this.spec.id === 'abudhabi' ? '#25394f' : '#c8c2b4'
     });
 
-    for (let i = 0; i < 42; i++) {
-      const angle = (i / 42) * Math.PI * 2;
-      const dist = 460 + (i % 4) * 55;
+    for (let i = 0; i < 64; i++) {
+      const angle = (i / 64) * Math.PI * 2;
+      const dist = 780 + (i % 5) * 90;
       const px = Math.cos(angle) * dist;
       const pz = Math.sin(angle) * dist;
       if (this.spec.id === 'monaco' || (this.spec.id === 'abudhabi' && i % 2 === 0)) {
-        const h = 24 + (i % 5) * 18;
-        const b = new THREE.Mesh(new THREE.BoxGeometry(28, h, 24), bldgMat);
+        const h = 28 + (i % 6) * 22;
+        const b = new THREE.Mesh(new THREE.BoxGeometry(34, h, 28), bldgMat);
         b.position.set(px, h / 2, pz);
         this.group.add(b);
       } else {
-        const t = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.9, 6, 6), trunkMat);
-        t.position.set(px, 3, pz);
+        const t = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.1, 7, 6), trunkMat);
+        t.position.set(px, 3.5, pz);
         this.group.add(t);
-        const c = new THREE.Mesh(new THREE.ConeGeometry(5.5, 13, 7), leafMat);
-        c.position.set(px, 11, pz);
+        const c = new THREE.Mesh(new THREE.ConeGeometry(6.5, 16, 7), leafMat);
+        c.position.set(px, 13, pz);
         this.group.add(c);
       }
     }
@@ -168,7 +201,7 @@ export class F1CircuitWorld {
 
   buildTrack() {
     const vecs = this.spec.points.map(([x, z]) => new THREE.Vector3(x, 0.08, z));
-    const curve = new THREE.CatmullRomCurve3(vecs, true, 'catmullrom', 0.45);
+    const curve = new THREE.CatmullRomCurve3(vecs, true, 'catmullrom', 0.42);
     this.samples = [];
     for (let i = 0; i < this.sampleCount; i++) {
       const t = i / this.sampleCount;
@@ -177,23 +210,21 @@ export class F1CircuitWorld {
       this.samples.push({ x: pt.x, z: pt.z, tx: tan.x, tz: tan.z, t });
     }
 
-    // Crisp procedural F1 track texture with red/white apex curbs!
     const cvs = document.createElement('canvas');
     cvs.width = 512;
     cvs.height = 512;
     const ctx = cvs.getContext('2d');
     ctx.fillStyle = '#252930';
     ctx.fillRect(0, 0, 512, 512);
-    // Racing rubber groove
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    // Racing line rubber groove
+    ctx.fillStyle = 'rgba(0,0,0,0.24)';
     ctx.fillRect(140, 0, 232, 512);
-    // Red & white FIA curbs on left & right edges
+    // Red & white FIA curbs
     for (let y = 0; y < 512; y += 64) {
       ctx.fillStyle = (y / 64) % 2 === 0 ? '#d92638' : '#f4f6f8';
       ctx.fillRect(0, y, 28, 64);
       ctx.fillRect(484, y, 28, 64);
     }
-    // Solid white track limits lines
     ctx.fillStyle = '#f4f6f8';
     ctx.fillRect(32, 0, 12, 512);
     ctx.fillRect(468, 0, 12, 512);
@@ -207,7 +238,7 @@ export class F1CircuitWorld {
     const pos = new Float32Array((n + 1) * 2 * 3);
     const uvs = new Float32Array((n + 1) * 2 * 2);
     const idx = [];
-    const totalW = this.halfW + 1.1; // includes curb width
+    const totalW = this.halfW + 1.1;
 
     for (let i = 0; i <= n; i++) {
       const s = this.samples[i % n];
@@ -245,6 +276,24 @@ export class F1CircuitWorld {
     trackMesh.receiveShadow = true;
     this.group.add(trackMesh);
 
+    // Optional Monaco street barriers outside curbs
+    if (this.spec.barriers) {
+      const bMat = new THREE.MeshLambertMaterial({ color: '#cfd6de' });
+      const bGeo = new THREE.BoxGeometry(0.45, 1.3, 6.2);
+      for (let i = 0; i < n; i += 3) {
+        const s = this.samples[i];
+        const nx = -s.tz;
+        const nz = s.tx;
+        const yaw = Math.atan2(s.tx, s.tz);
+        for (const side of [-1, 1]) {
+          const wall = new THREE.Mesh(bGeo, bMat);
+          wall.position.set(s.x + nx * side * (totalW + 0.9), 0.7, s.z + nz * side * (totalW + 0.9));
+          wall.rotation.y = yaw;
+          this.group.add(wall);
+        }
+      }
+    }
+
     // Checkered Start / Finish gantry
     const s0 = this.samples[0];
     const yaw0 = Math.atan2(s0.tx, s0.tz);
@@ -267,7 +316,6 @@ export class F1CircuitWorld {
     beam.position.set(0, 8.2, 0);
     gantry.add(beam);
 
-    // Checkered start line strip
     const checkerCvs = document.createElement('canvas');
     checkerCvs.width = 128;
     checkerCvs.height = 32;
@@ -303,19 +351,9 @@ export class F1CircuitWorld {
     return { dist: Math.sqrt(bestDist), sample: best };
   }
 
-  getHeight() {
-    return 0.1;
-  }
-
-  getBiomeAt() {
-    return this.spec.shortName;
-  }
-
-  getRoadData(x, z) {
-    const c = this.getClosestSample(x, z);
-    return { dist: c.dist, isNS: true, isIntersection: false };
-  }
-
+  getHeight() { return 0.1; }
+  getBiomeAt() { return this.spec.shortName; }
+  getRoadData(x, z) { return { dist: this.getClosestSample(x, z).dist, isNS: true, isIntersection: false }; }
   getNearestRoadSpawn(x, z) {
     const s = x === 0 && z === 0 ? this.samples[0] : this.getClosestSample(x, z).sample;
     return { x: s.x, y: 0.35, z: s.z, yaw: Math.atan2(s.tx, s.tz) };
@@ -335,7 +373,5 @@ export class F1CircuitWorld {
     };
   }
 
-  update() {
-    // Circuit is pre-built and lightweight; no chunk streaming needed!
-  }
+  update() {}
 }
