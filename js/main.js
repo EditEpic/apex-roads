@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { F1_CARS, getCarById } from './data/cars.js?v=2026b';
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, applyQualityPreset } from './data/settings.js';
-import { OpenWorldGenerator } from './world/worldGen.js?v=lossantos';
+import { OpenWorldGenerator } from './world/worldGen.js?v=sa_state';
 import { buildF1CarMesh } from './car/carModel.js';
 import { F1Physics } from './car/physics.js?v=lossantos';
 import { F1EngineAudio } from './audio/engineAudio.js?v=lossantos';
