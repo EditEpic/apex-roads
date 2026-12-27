@@ -294,26 +294,94 @@ export class F1CircuitWorld {
       }
     }
 
-    // Checkered Start / Finish gantry
+    // Checkered Start / Finish gantry + Sponsor Overhead Bridge + Grandstands + Sponsor Billboards
+    const sponsorDefs = [
+      { text: 'PIRELLI', bg: '#ffd200', fg: '#d4001a' },
+      { text: 'HEINEKEN', bg: '#0b6623', fg: '#ffffff' },
+      { text: 'MSC CRUISES', bg: '#0a1f44', fg: '#ffffff' },
+      { text: 'ARAMCO', bg: '#006896', fg: '#78d64b' },
+      { text: 'ROLEX', bg: '#004225', fg: '#d4af37' },
+      { text: 'DHL', bg: '#ffcc00', fg: '#d40511' },
+      { text: 'CRYPTO.COM', bg: '#061121', fg: '#00d2ff' },
+      { text: 'AWS', bg: '#232f3e', fg: '#ff9900' }
+    ];
+
+    const sponsorMats = sponsorDefs.map((sp) => {
+      const sc = document.createElement('canvas');
+      sc.width = 256;
+      sc.height = 64;
+      const sx = sc.getContext('2d');
+      sx.fillStyle = sp.bg;
+      sx.fillRect(0, 0, 256, 64);
+      sx.fillStyle = sp.fg;
+      sx.font = '900 32px system-ui, sans-serif';
+      sx.textAlign = 'center';
+      sx.textBaseline = 'middle';
+      sx.fillText(sp.text, 128, 34);
+      return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc) });
+    });
+
+    // Place trackside F1 sponsor boards every ~14 samples around the entire lap!
+    const boardGeo = new THREE.BoxGeometry(0.45, 2.2, 9.5);
+    for (let i = 8; i < n; i += 14) {
+      const s = this.samples[i];
+      const nx = -s.tz;
+      const nz = s.tx;
+      const yaw = Math.atan2(s.tx, s.tz);
+      const side = (i / 14) % 2 === 0 ? 1 : -1;
+      const mat = sponsorMats[(i / 14) % sponsorMats.length];
+      const board = new THREE.Mesh(boardGeo, mat);
+      board.position.set(s.x + nx * side * (totalW + 2.6), 1.2, s.z + nz * side * (totalW + 2.6));
+      board.rotation.y = yaw;
+      this.group.add(board);
+    }
+
+    // Main Straight Grandstands packed with colorful crowd canvas
+    const crowdCvs = document.createElement('canvas');
+    crowdCvs.width = 256;
+    crowdCvs.height = 64;
+    const cc2 = crowdCvs.getContext('2d');
+    cc2.fillStyle = '#252a32';
+    cc2.fillRect(0, 0, 256, 64);
+    const fanCols = ['#ff2e4c', '#ffd200', '#00d2ff', '#ffffff', '#ff8000', '#1fe074'];
+    for (let k = 0; k < 420; k++) {
+      cc2.fillStyle = fanCols[k % fanCols.length];
+      cc2.fillRect((k * 17) % 256, (k * 13) % 64, 4, 4);
+    }
+    const crowdMat = new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(crowdCvs) });
+
     const s0 = this.samples[0];
     const yaw0 = Math.atan2(s0.tx, s0.tz);
+    const gs = new THREE.Mesh(new THREE.BoxGeometry(14, 11, 95), crowdMat);
+    gs.position.set(s0.x + (-s0.tz) * (totalW + 14), 5.5, s0.z + s0.tx * (totalW + 14));
+    gs.rotation.y = yaw0;
+    this.group.add(gs);
+    const gsRoof = new THREE.Mesh(
+      new THREE.BoxGeometry(18, 0.9, 98),
+      new THREE.MeshLambertMaterial({ color: '#e6eaee' })
+    );
+    gsRoof.position.set(s0.x + (-s0.tz) * (totalW + 14), 12.2, s0.z + s0.tx * (totalW + 14));
+    gsRoof.rotation.y = yaw0;
+    this.group.add(gsRoof);
+
+    // Checkered Start / Finish gantry with Pirelli / Rolex overhead banner
     const gantry = new THREE.Group();
     gantry.position.set(s0.x, 0.1, s0.z);
     gantry.rotation.y = yaw0;
 
     const pMat = new THREE.MeshLambertMaterial({ color: '#1b1e24' });
-    const postL = new THREE.Mesh(new THREE.BoxGeometry(1.1, 8.5, 1.1), pMat);
-    postL.position.set(-(this.halfW + 2.2), 4.25, 0);
+    const postL = new THREE.Mesh(new THREE.BoxGeometry(1.1, 8.8, 1.1), pMat);
+    postL.position.set(-(this.halfW + 2.2), 4.4, 0);
     gantry.add(postL);
     const postR = postL.clone();
     postR.position.x = this.halfW + 2.2;
     gantry.add(postR);
 
     const beam = new THREE.Mesh(
-      new THREE.BoxGeometry((this.halfW + 2.6) * 2, 1.8, 1.2),
-      new THREE.MeshBasicMaterial({ color: '#ff2e4c' })
+      new THREE.BoxGeometry((this.halfW + 2.6) * 2, 2.4, 1.2),
+      sponsorMats[0] // PIRELLI overhead arch!
     );
-    beam.position.set(0, 8.2, 0);
+    beam.position.set(0, 8.5, 0);
     gantry.add(beam);
 
     const checkerCvs = document.createElement('canvas');
