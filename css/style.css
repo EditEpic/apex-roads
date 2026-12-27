@@ -894,6 +894,146 @@ kbd {
 .touch-btn.gas { background: rgba(31, 224, 116, 0.35); border-color: var(--green); }
 .touch-btn.brk { background: rgba(255, 46, 76, 0.35); border-color: var(--accent); }
 
+/* Multiplayer Team Modal */
+.modal-team {
+  width: min(500px, 100%);
+}
+
+.team-body {
+  padding: 18px 22px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.team-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.team-field label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+}
+
+.team-field input {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  border: 1px solid var(--border-glass);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 14px;
+  font-weight: 700;
+  outline: none;
+  text-transform: none;
+}
+
+#mp-code {
+  text-transform: uppercase;
+  font-family: ui-monospace, monospace;
+  letter-spacing: 0.12em;
+  flex: 1;
+}
+
+.team-code-row {
+  display: flex;
+  gap: 8px;
+}
+
+.team-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mp-status {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-glass);
+  background: rgba(255,255,255,0.04);
+  color: var(--text-muted);
+}
+
+.mp-status.connected {
+  color: var(--green);
+  border-color: rgba(31, 224, 116, 0.4);
+  background: rgba(31, 224, 116, 0.1);
+}
+
+.mp-status.connecting {
+  color: var(--amber);
+  border-color: rgba(255, 176, 32, 0.4);
+  background: rgba(255, 176, 32, 0.1);
+}
+
+.mp-status.error {
+  color: var(--accent);
+  border-color: rgba(255, 46, 76, 0.4);
+  background: rgba(255, 46, 76, 0.1);
+}
+
+.mp-share-row {
+  display: flex;
+  gap: 8px;
+}
+
+.mp-roster-wrap {
+  border-top: 1px solid var(--border-glass);
+  padding-top: 12px;
+}
+
+.mp-roster-title {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.mp-roster {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.mp-player-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 10px;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid var(--border-glass);
+  border-radius: 10px;
+  font-size: 12px;
+}
+
+.mp-player-name {
+  font-weight: 800;
+}
+
+.mp-player-car {
+  font-size: 11px;
+  color: var(--accent-2);
+  font-weight: 700;
+}
+
+.mp-empty {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.team-chip {
+  color: var(--green) !important;
+  border-color: rgba(31, 224, 116, 0.45) !important;
+}
+
 @media (max-width: 720px) {
   .cluster { width: 200px; padding: 10px; }
   .speed-value { font-size: 36px; }
