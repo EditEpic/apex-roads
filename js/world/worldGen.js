@@ -325,16 +325,27 @@ export class OpenWorldGenerator {
 
   getSurfaceInfo(x, z) {
     const eps = 1.0;
-    const h = this.getHeight(x, z);
-    const hx = this.getHeight(x + eps, z);
-    const hz = this.getHeight(x, z + eps);
-
-    const normal = new THREE.Vector3(h - hx, eps, h - hz).normalize();
     const road = this.getRoadData(x, z);
     const biome = this.getBiomeAt(x, z);
+    const onAsphalt = road.dist <= ROAD_HALF_WIDTH;
+
+    // Match physics ground height EXACTLY to the visible asphalt ribbon top!
+    const roadTopY = road.isIntersection
+      ? this.getRoadGradeHeight(x, z) + 0.18
+      : this.getRoadGradeHeight(x, z) + (road.isNS ? 0.14 : 0.15);
+
+    const h = onAsphalt ? roadTopY : this.getHeight(x, z);
+    const hx = onAsphalt
+      ? (road.isIntersection ? this.getRoadGradeHeight(x + eps, z) + 0.18 : this.getRoadGradeHeight(x + eps, z) + (road.isNS ? 0.14 : 0.15))
+      : this.getHeight(x + eps, z);
+    const hz = onAsphalt
+      ? (road.isIntersection ? this.getRoadGradeHeight(x, z + eps) + 0.18 : this.getRoadGradeHeight(x, z + eps) + (road.isNS ? 0.14 : 0.15))
+      : this.getHeight(x, z + eps);
+
+    const normal = new THREE.Vector3(h - hx, eps, h - hz).normalize();
 
     let surface = 'grass';
-    if (road.dist <= ROAD_HALF_WIDTH) {
+    if (onAsphalt) {
       surface = 'asphalt';
     } else if (road.dist <= ROAD_HALF_WIDTH + SHOULDER_WIDTH && !road.isIntersection) {
       surface = 'curb';
