@@ -1034,6 +1034,29 @@ kbd {
   border-color: rgba(31, 224, 116, 0.45) !important;
 }
 
+/* Live Race Lap Timer Pill */
+.race-hud {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: var(--bg-glass-strong);
+  border: 1px solid rgba(255, 46, 76, 0.45);
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  backdrop-filter: blur(8px);
+}
+
+#race-track { color: var(--accent); }
+#race-best { color: var(--green); }
+
 @media (max-width: 720px) {
   .cluster { width: 200px; padding: 10px; }
   .speed-value { font-size: 36px; }
