@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS, loadSettings, saveSettings, applyQualityPreset } from
 import { OpenWorldGenerator } from './world/worldGen.js?v=2026b';
 import { buildF1CarMesh } from './car/carModel.js';
 import { F1Physics } from './car/physics.js?v=2026b';
-import { F1EngineAudio } from './audio/engineAudio.js?v=2026b';
+import { F1EngineAudio } from './audio/engineAudio.js?v=2026v10';
 import { TeamMultiplayer, generateTeamCode, sanitizeTeamCode } from './net/multiplayer.js';
 import { clamp, lerp } from './utils/noise.js';
 
