@@ -1,55 +1,54 @@
-// Realistic procedural Web Audio API Formula 1 Power Unit Synthesizer
-// Tuned especially for 2026 F1 1.6L V6 Hybrid (50/50 ICE + 350kW MGU-K, no MGU-H):
-//  - Combustion-jittered firing-order oscillator stack (no flat synth buzz)
-//  - Dual exhaust-header formant filters + dynamic waveshaper saturation
-//  - Prominent 2026 MGU-K electric inverter whine (both accel & braking regen!)
-//  - Raw unmuffled turbocharger spool whistle + wastegate flutter on lift-off
-//  - Seamless-shift ignition-cut crackle, overrun burble, downshift blips & tire/wind audio
+// Completely rebuilt F1 V10 Screamer Audio Engine (Web Audio API, zero external assets)
+// Uses:
+//  1. Custom PeriodicWave combustion harmonic spectra (NOT plain sawtooth buzz!)
+//  2. Titanium exhaust pipe comb-filter resonator (tiny 4-9ms feedback delay = real F1 shriek!)
+//  3. Airbox intake howl (high-RPM resonant bandpass noise)
+//  4. Twin-bank V-engine phasing + load-sensitive throttle body opening
+//  5. Crisp ignition-cut upshift bang, downshift rev-match bark & overrun crackle
 
 export class F1EngineAudio {
   constructor(settings) {
     this.settings = settings;
     this.ctx = null;
     this.ready = false;
-    this.engineType = 'V6H';
-    this.lastThrottle = 0;
+    this.engineType = 'V10';
     this.lastTurboBoost = 0;
     this.overrunTimer = 0;
 
-    // Master & buses
     this.masterGain = null;
     this.engineGain = null;
-    this.mgukGain = null;
+    this.airboxGain = null;
+    this.pipeDelay = null;
+    this.pipeFeedback = null;
     this.turboGain = null;
     this.tireGain = null;
     this.windGain = null;
     this.noiseBuffer = null;
 
-    // Combustion ICE oscillators
-    this.oscMain = null;     // primary firing frequency
-    this.oscDetune = null;   // slightly detuned bank for real V-engine thickness
-    this.oscHarm = null;     // upper firing order snarl
-    this.oscSub = null;      // crankshaft low-end body
-    this.roughLfo = null;    // combustion cycle irregularity FM
-    this.roughGain = null;
-
-    // Exhaust body & formant shaping
+    this.oscA = null;
+    this.oscB = null;
+    this.oscScream = null;
+    this.oscSub = null;
+    this.airboxFilter = null;
+    this.exhaustLow = null;
+    this.exhaustPeak1 = null;
+    this.exhaustPeak2 = null;
     this.shaper = null;
-    this.lowpass = null;
-    this.barkFormant = null;    // exhaust throat (~620–850 Hz)
-    this.headerFormant = null;  // metallic collector snarl (~1650–2500 Hz)
 
-    // 2026 Hybrid electric & turbo layers
-    this.mgukOsc1 = null;    // primary inverter harmonic
-    this.mgukOsc2 = null;    // upper crystalline electric harmonic
-    this.mgukFilter = null;
-    this.turboOsc = null;    // high-RPM spool whistle
-    this.turboNoiseGain = null;
-    this.turboNoiseFilter = null;
-
-    // Ambient / tires
+    this.turboOsc = null;
     this.tireFilter = null;
     this.windFilter = null;
+
+    this.waveV10 = null;
+    this.waveV8 = null;
+    this.waveV6 = null;
+  }
+
+  // Build authentic combustion Fourier harmonic tables for real F1 firing orders
+  buildCombustionWave(ctx, realArr, imagArr) {
+    return ctx.createPeriodicWave(new Float32Array(realArr), new Float32Array(imagArr), {
+      disableNormalization: false
+    });
   }
 
   init() {
@@ -63,152 +62,151 @@ export class F1EngineAudio {
     this.ctx = new AudioCtx();
     const ctx = this.ctx;
 
+    // Master dynamics compressor so the screaming V10 stays huge without clipping
     this.masterGain = ctx.createGain();
-    this.masterGain.gain.value = 0.0;
-
-    // Master limiter/compressor so high-RPM layers stay punchy without clipping
+    this.masterGain.gain.value = 0;
     const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -12;
-    comp.knee.value = 16;
-    comp.ratio.value = 6;
-    comp.attack.value = 0.004;
-    comp.release.value = 0.08;
+    comp.threshold.value = -10;
+    comp.knee.value = 14;
+    comp.ratio.value = 7;
+    comp.attack.value = 0.002;
+    comp.release.value = 0.07;
     this.masterGain.connect(comp);
     comp.connect(ctx.destination);
 
-    // Reusable noise buffer (2s, blended pink/white for organic air & exhaust crackle)
+    // Custom F1 combustion harmonic spectra (zero flat sawtooth sound!)
+    // Index = harmonic number (0 = DC)
+    this.waveV10 = this.buildCombustionWave(
+      ctx,
+      [0, 0.25, 0.90, 0.55, 0.72, 1.00, 0.42, 0.62, 0.38, 0.28, 0.48, 0.22, 0.18, 0.15, 0.12],
+      [0, 0.10, 0.25, 0.18, 0.12, 0.40, 0.15, 0.22, 0.10, 0.08, 0.18, 0.06, 0.05, 0.04, 0.03]
+    );
+    this.waveV8 = this.buildCombustionWave(
+      ctx,
+      [0, 0.30, 0.85, 0.45, 0.95, 0.40, 0.65, 0.32, 0.50, 0.25, 0.20, 0.15, 0.12],
+      [0, 0.12, 0.20, 0.12, 0.35, 0.10, 0.18, 0.08, 0.14, 0.06, 0.05, 0.04, 0.03]
+    );
+    this.waveV6 = this.buildCombustionWave(
+      ctx,
+      [0, 0.40, 0.75, 0.95, 0.42, 0.38, 0.68, 0.28, 0.35, 0.22, 0.18, 0.12],
+      [0, 0.15, 0.22, 0.30, 0.10, 0.12, 0.20, 0.08, 0.10, 0.06, 0.05, 0.03]
+    );
+
+    // Organic noise buffer (2s)
     const bufSize = ctx.sampleRate * 2;
     this.noiseBuffer = ctx.createBuffer(1, bufSize, ctx.sampleRate);
     const data = this.noiseBuffer.getChannelData(0);
-    let b0 = 0;
-    let b1 = 0;
+    let last = 0;
     for (let i = 0; i < bufSize; i++) {
-      const white = Math.random() * 2 - 1;
-      b0 = 0.96 * b0 + white * 0.08;
-      b1 = 0.85 * b1 + white * 0.16;
-      data[i] = Math.max(-1, Math.min(1, white * 0.45 + b0 * 1.4 + b1 * 0.8));
+      const w = Math.random() * 2 - 1;
+      last = (last + 0.06 * w) / 1.06;
+      data[i] = Math.max(-1, Math.min(1, w * 0.55 + last * 1.6));
     }
 
-    // ---- ICE Engine Bus ----
+    // ---- Main V10 Exhaust Engine Bus ----
     this.engineGain = ctx.createGain();
     this.engineGain.gain.value = 0;
 
     this.shaper = ctx.createWaveShaper();
-    this.shaper.curve = this.makeDistortionCurve(28);
+    this.shaper.curve = this.makeDistortionCurve(38);
     this.shaper.oversample = '2x';
 
-    this.lowpass = ctx.createBiquadFilter();
-    this.lowpass.type = 'lowpass';
-    this.lowpass.frequency.value = 1900;
-    this.lowpass.Q.value = 1.6;
+    // Real titanium exhaust header comb-filter (short feedback delay = unmistakable F1 wail!)
+    this.pipeDelay = ctx.createDelay(0.05);
+    this.pipeDelay.delayTime.value = 0.0042;
+    this.pipeFeedback = ctx.createGain();
+    this.pipeFeedback.gain.value = 0.48;
+    this.pipeDelay.connect(this.pipeFeedback);
+    this.pipeFeedback.connect(this.pipeDelay);
 
-    this.barkFormant = ctx.createBiquadFilter();
-    this.barkFormant.type = 'peaking';
-    this.barkFormant.frequency.value = 680;
-    this.barkFormant.Q.value = 2.6;
-    this.barkFormant.gain.value = 8.5;
+    const dryGain = ctx.createGain();
+    dryGain.gain.value = 0.72;
+    const wetGain = ctx.createGain();
+    wetGain.gain.value = 0.52;
 
-    this.headerFormant = ctx.createBiquadFilter();
-    this.headerFormant.type = 'peaking';
-    this.headerFormant.frequency.value = 1850;
-    this.headerFormant.Q.value = 3.2;
-    this.headerFormant.gain.value = 9.0;
+    this.exhaustLow = ctx.createBiquadFilter();
+    this.exhaustLow.type = 'lowpass';
+    this.exhaustLow.frequency.value = 5400;
+    this.exhaustLow.Q.value = 1.4;
 
-    this.shaper.connect(this.lowpass);
-    this.lowpass.connect(this.barkFormant);
-    this.barkFormant.connect(this.headerFormant);
-    this.headerFormant.connect(this.engineGain);
+    this.exhaustPeak1 = ctx.createBiquadFilter();
+    this.exhaustPeak1.type = 'peaking';
+    this.exhaustPeak1.frequency.value = 1480;
+    this.exhaustPeak1.Q.value = 3.2;
+    this.exhaustPeak1.gain.value = 11.5;
+
+    this.exhaustPeak2 = ctx.createBiquadFilter();
+    this.exhaustPeak2.type = 'peaking';
+    this.exhaustPeak2.frequency.value = 3150;
+    this.exhaustPeak2.Q.value = 3.6;
+    this.exhaustPeak2.gain.value = 10.0;
+
+    this.shaper.connect(dryGain);
+    this.shaper.connect(this.pipeDelay);
+    this.pipeDelay.connect(wetGain);
+
+    dryGain.connect(this.exhaustLow);
+    wetGain.connect(this.exhaustLow);
+    this.exhaustLow.connect(this.exhaustPeak1);
+    this.exhaustPeak1.connect(this.exhaustPeak2);
+    this.exhaustPeak2.connect(this.engineGain);
     this.engineGain.connect(this.masterGain);
 
-    // Dual-bank V-engine oscillators
-    this.oscMain = ctx.createOscillator();
-    this.oscDetune = ctx.createOscillator();
-    this.oscHarm = ctx.createOscillator();
+    // 4-oscillator twin-bank F1 firing stack
+    this.oscA = ctx.createOscillator();
+    this.oscB = ctx.createOscillator();
+    this.oscScream = ctx.createOscillator();
     this.oscSub = ctx.createOscillator();
 
-    this.oscMain.type = 'sawtooth';
-    this.oscDetune.type = 'sawtooth';
-    this.oscHarm.type = 'square';
-    this.oscSub.type = 'triangle';
+    this.oscA.setPeriodicWave(this.waveV10);
+    this.oscB.setPeriodicWave(this.waveV10);
+    this.oscScream.type = 'triangle';
+    this.oscSub.type = 'sine';
+    this.oscB.detune.value = 11;
 
-    // Tiny detune gives realistic twin-bank exhaust phasing
-    this.oscDetune.detune.value = 9;
-
-    // Combustion cycle roughness (FM flutter proportional to firing rate)
-    this.roughLfo = ctx.createOscillator();
-    this.roughLfo.type = 'sawtooth';
-    this.roughLfo.frequency.value = 52;
-    this.roughGain = ctx.createGain();
-    this.roughGain.gain.value = 16;
-    this.roughLfo.connect(this.roughGain);
-    this.roughGain.connect(this.oscMain.frequency);
-    this.roughGain.connect(this.oscDetune.frequency);
-    this.roughLfo.start();
-
-    const gMain = ctx.createGain(); gMain.gain.value = 0.36;
-    const gDet = ctx.createGain(); gDet.gain.value = 0.24;
-    const gHarm = ctx.createGain(); gHarm.gain.value = 0.14;
+    const gA = ctx.createGain(); gA.gain.value = 0.44;
+    const gB = ctx.createGain(); gB.gain.value = 0.34;
+    const gS = ctx.createGain(); gS.gain.value = 0.22;
     const gSub = ctx.createGain(); gSub.gain.value = 0.30;
 
-    this.oscMain.connect(gMain); gMain.connect(this.shaper);
-    this.oscDetune.connect(gDet); gDet.connect(this.shaper);
-    this.oscHarm.connect(gHarm); gHarm.connect(this.shaper);
+    this.oscA.connect(gA); gA.connect(this.shaper);
+    this.oscB.connect(gB); gB.connect(this.shaper);
+    this.oscScream.connect(gS); gS.connect(this.shaper);
     this.oscSub.connect(gSub); gSub.connect(this.shaper);
 
-    this.oscMain.start();
-    this.oscDetune.start();
-    this.oscHarm.start();
+    this.oscA.start();
+    this.oscB.start();
+    this.oscScream.start();
     this.oscSub.start();
 
-    // ---- 2026 MGU-K Electric Inverter Whine ----
-    this.mgukGain = ctx.createGain();
-    this.mgukGain.gain.value = 0;
-    this.mgukFilter = ctx.createBiquadFilter();
-    this.mgukFilter.type = 'bandpass';
-    this.mgukFilter.frequency.value = 1400;
-    this.mgukFilter.Q.value = 2.4;
+    // ---- Screaming Carbon Airbox Intake Layer ----
+    const airSrc = ctx.createBufferSource();
+    airSrc.buffer = this.noiseBuffer;
+    airSrc.loop = true;
+    this.airboxFilter = ctx.createBiquadFilter();
+    this.airboxFilter.type = 'bandpass';
+    this.airboxFilter.frequency.value = 2100;
+    this.airboxFilter.Q.value = 2.8;
+    this.airboxGain = ctx.createGain();
+    this.airboxGain.gain.value = 0;
+    airSrc.connect(this.airboxFilter);
+    this.airboxFilter.connect(this.airboxGain);
+    this.airboxGain.connect(this.masterGain);
+    airSrc.start();
 
-    this.mgukOsc1 = ctx.createOscillator();
-    this.mgukOsc1.type = 'sawtooth';
-    this.mgukOsc2 = ctx.createOscillator();
-    this.mgukOsc2.type = 'triangle';
-
-    const mg1 = ctx.createGain(); mg1.gain.value = 0.16;
-    const mg2 = ctx.createGain(); mg2.gain.value = 0.12;
-    this.mgukOsc1.connect(mg1); mg1.connect(this.mgukFilter);
-    this.mgukOsc2.connect(mg2); mg2.connect(this.mgukFilter);
-    this.mgukFilter.connect(this.mgukGain);
-    this.mgukGain.connect(this.masterGain);
-    this.mgukOsc1.start();
-    this.mgukOsc2.start();
-
-    // ---- Raw 2026 Turbo Spool Whistle & Air Rush ----
+    // ---- Optional subtle whistle / hybrid layer ----
     this.turboGain = ctx.createGain();
     this.turboGain.gain.value = 0;
     this.turboOsc = ctx.createOscillator();
     this.turboOsc.type = 'sine';
-    this.turboOsc.frequency.value = 2200;
-    const tOscG = ctx.createGain(); tOscG.gain.value = 0.22;
-    this.turboOsc.connect(tOscG);
-    tOscG.connect(this.turboGain);
+    this.turboOsc.frequency.value = 2600;
+    const tG = ctx.createGain(); tG.gain.value = 0.14;
+    this.turboOsc.connect(tG);
+    tG.connect(this.turboGain);
     this.turboGain.connect(this.masterGain);
     this.turboOsc.start();
 
-    const turboNoiseSrc = ctx.createBufferSource();
-    turboNoiseSrc.buffer = this.noiseBuffer;
-    turboNoiseSrc.loop = true;
-    this.turboNoiseFilter = ctx.createBiquadFilter();
-    this.turboNoiseFilter.type = 'bandpass';
-    this.turboNoiseFilter.frequency.value = 3200;
-    this.turboNoiseFilter.Q.value = 4.2;
-    this.turboNoiseGain = ctx.createGain();
-    this.turboNoiseGain.gain.value = 0;
-    turboNoiseSrc.connect(this.turboNoiseFilter);
-    this.turboNoiseFilter.connect(this.turboNoiseGain);
-    this.turboNoiseGain.connect(this.masterGain);
-    turboNoiseSrc.start();
-
-    // ---- Tire Screech & Off-road Gravel ----
+    // ---- Tire Screech & Gravel ----
     const tireSrc = ctx.createBufferSource();
     tireSrc.buffer = this.noiseBuffer;
     tireSrc.loop = true;
@@ -223,7 +221,7 @@ export class F1EngineAudio {
     this.tireGain.connect(this.masterGain);
     tireSrc.start();
 
-    // ---- Aerodynamic Wind Rush ----
+    // ---- Wind Rush ----
     const windSrc = ctx.createBufferSource();
     windSrc.buffer = this.noiseBuffer;
     windSrc.loop = true;
@@ -252,105 +250,70 @@ export class F1EngineAudio {
   }
 
   setEngineType(type) {
-    this.engineType = type || 'V6H';
+    this.engineType = type || 'V10';
     if (!this.ready) return;
 
-    if (type === 'V10') {
-      this.barkFormant.frequency.value = 920;
-      this.barkFormant.gain.value = 9;
-      this.headerFormant.frequency.value = 2550;
-      this.headerFormant.gain.value = 12;
-      this.shaper.curve = this.makeDistortionCurve(24);
-      this.roughGain.gain.value = 11;
-    } else if (type === 'V8') {
-      this.barkFormant.frequency.value = 820;
-      this.barkFormant.gain.value = 9;
-      this.headerFormant.frequency.value = 2150;
-      this.headerFormant.gain.value = 10.5;
-      this.shaper.curve = this.makeDistortionCurve(28);
-      this.roughGain.gain.value = 14;
+    // Give EVERY car the screaming iconic V10 metallic pipe character (with subtle V8/V6 tuning)
+    if (type === 'V8') {
+      this.oscA.setPeriodicWave(this.waveV8);
+      this.oscB.setPeriodicWave(this.waveV8);
+      this.exhaustPeak1.frequency.value = 1280;
+      this.exhaustPeak2.frequency.value = 2700;
+      this.pipeFeedback.gain.value = 0.44;
+    } else if (type === 'V6H') {
+      this.oscA.setPeriodicWave(this.waveV6);
+      this.oscB.setPeriodicWave(this.waveV6);
+      this.exhaustPeak1.frequency.value = 1380;
+      this.exhaustPeak2.frequency.value = 2850;
+      this.pipeFeedback.gain.value = 0.46;
     } else {
-      // 2026 F1 1.6L V6 Hybrid (raw unmuffled exhaust bark, no MGU-H!)
-      this.barkFormant.frequency.value = 640;
-      this.barkFormant.gain.value = 10.5;
-      this.headerFormant.frequency.value = 1780;
-      this.headerFormant.gain.value = 9.5;
-      this.shaper.curve = this.makeDistortionCurve(34);
-      this.roughGain.gain.value = 20;
+      // Pure 19,000 RPM screaming V10!
+      this.oscA.setPeriodicWave(this.waveV10);
+      this.oscB.setPeriodicWave(this.waveV10);
+      this.exhaustPeak1.frequency.value = 1580;
+      this.exhaustPeak2.frequency.value = 3350;
+      this.pipeFeedback.gain.value = 0.52;
     }
   }
 
-  // Raw wastegate flutter ("stu-tu-tu") when lifting off boost on 2026 cars
-  triggerWastegateFlutter() {
-    if (!this.ready || this.settings.muted) return;
-    const vol = (this.settings.turboVolume ?? 0.7) * 0.24;
-    if (vol <= 0.01) return;
-
-    const ctx = this.ctx;
-    const now = ctx.currentTime;
-    const pulses = 4;
-    for (let i = 0; i < pulses; i++) {
-      const t = now + i * 0.055;
-      const src = ctx.createBufferSource();
-      src.buffer = this.noiseBuffer;
-
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(2400 - i * 260, t);
-      bp.Q.value = 4.5;
-
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(vol * Math.pow(0.74, i), t + 0.01);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.048);
-
-      src.connect(bp);
-      bp.connect(g);
-      g.connect(this.masterGain);
-      src.start(t);
-      src.stop(t + 0.055);
-    }
-  }
-
-  // Crisp seamless-shift ignition-cut boom + exhaust pop + downshift bark
   triggerShiftPop(isUpshift = true) {
     if (!this.ready || this.settings.muted) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
-    const vol = (this.settings.turboVolume ?? 0.7) * 0.52;
+    const vol = (this.settings.turboVolume ?? 0.7) * 0.56;
     if (vol <= 0.01) return;
 
+    // Violent V10 seamless-shift exhaust crack!
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(isUpshift ? 540 : 780, now);
-    filter.frequency.exponentialRampToValueAtTime(140, now + (isUpshift ? 0.085 : 0.14));
-    filter.Q.value = isUpshift ? 1.8 : 2.3;
+    filter.frequency.setValueAtTime(isUpshift ? 920 : 1150, now);
+    filter.frequency.exponentialRampToValueAtTime(220, now + (isUpshift ? 0.075 : 0.13));
+    filter.Q.value = 1.6;
 
     const g = ctx.createGain();
     g.gain.setValueAtTime(vol, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + (isUpshift ? 0.095 : 0.15));
+    g.gain.exponentialRampToValueAtTime(0.001, now + (isUpshift ? 0.085 : 0.14));
 
     src.connect(filter);
     filter.connect(g);
     g.connect(this.masterGain);
     src.start(now);
-    src.stop(now + 0.16);
+    src.stop(now + 0.15);
 
-    // Pneumatic F1 paddle-shift thump
-    const thump = ctx.createOscillator();
-    thump.type = 'sine';
-    thump.frequency.setValueAtTime(isUpshift ? 175 : 145, now);
-    thump.frequency.exponentialRampToValueAtTime(48, now + 0.06);
-    const tg = ctx.createGain();
-    tg.gain.setValueAtTime(vol * 0.55, now);
-    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
-    thump.connect(tg);
-    tg.connect(this.masterGain);
-    thump.start(now);
-    thump.stop(now + 0.07);
+    const punch = ctx.createOscillator();
+    punch.type = 'sine';
+    punch.frequency.setValueAtTime(isUpshift ? 210 : 165, now);
+    punch.frequency.exponentialRampToValueAtTime(52, now + 0.055);
+    const pg = ctx.createGain();
+    pg.gain.setValueAtTime(vol * 0.6, now);
+    pg.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    punch.connect(pg);
+    pg.connect(this.masterGain);
+    punch.start(now);
+    punch.stop(now + 0.065);
   }
 
   update(physics, throttle, active) {
@@ -364,97 +327,63 @@ export class F1EngineAudio {
     }
 
     const master = this.settings.masterVolume ?? 0.7;
-    this.masterGain.gain.setTargetAtTime(master * 0.34, now, 0.04);
+    this.masterGain.gain.setTargetAtTime(master * 0.42, now, 0.03);
 
-    // Firing order: V6 (3 per rev), V8 (4 per rev), V10 (5 per rev)
-    const cylinders = this.engineType === 'V10' ? 10 : this.engineType === 'V8' ? 8 : 6;
-    const firingFreq = (physics.rpm / 60) * (cylinders / 2);
     const rpmNorm = Math.min(1, physics.rpm / physics.car.maxRpm);
-    const speedNorm = Math.min(1, physics.speedMs / 96);
+    // Drive the V10 firing pitch high & screaming! (10 cylinders = 5 firings/rev)
+    const firingFreq = (physics.rpm / 60) * 5.0 * (this.engineType === 'V6H' ? 0.84 : this.engineType === 'V8' ? 0.92 : 1.0);
 
-    this.oscMain.frequency.setTargetAtTime(firingFreq, now, 0.012);
-    this.oscDetune.frequency.setTargetAtTime(firingFreq * 1.003, now, 0.012);
-    this.oscHarm.frequency.setTargetAtTime(firingFreq * (this.engineType === 'V10' ? 1.5 : 2.0), now, 0.012);
-    this.oscSub.frequency.setTargetAtTime(firingFreq * 0.5, now, 0.012);
+    this.oscA.frequency.setTargetAtTime(firingFreq, now, 0.01);
+    this.oscB.frequency.setTargetAtTime(firingFreq * 1.004, now, 0.01);
+    this.oscScream.frequency.setTargetAtTime(firingFreq * 2.0, now, 0.01);
+    this.oscSub.frequency.setTargetAtTime(firingFreq * 0.5, now, 0.01);
 
-    // Roughness modulation follows crankshaft speed
-    this.roughLfo.frequency.setTargetAtTime(Math.max(18, firingFreq * 0.16), now, 0.03);
-    this.roughGain.gain.setTargetAtTime(
-      (this.engineType === 'V6H' ? 22 : 12) * (0.45 + rpmNorm * 0.55),
-      now,
-      0.03
-    );
+    // Track the exhaust pipe resonance smoothly with RPM (huge realism secret!)
+    const pipeMs = Math.max(0.0020, Math.min(0.012, 1 / Math.max(120, firingFreq * 0.75)));
+    this.pipeDelay.delayTime.setTargetAtTime(pipeMs, now, 0.025);
 
-    // Shift ignition cut (MGU-K keeps slight torque fill during shifts!)
-    const cutMult = physics.revLimitCut ? 0.28 : physics.shiftTimer > 0 ? 0.22 : 1.0;
+    const cutMult = physics.revLimitCut ? 0.25 : physics.shiftTimer > 0 ? 0.18 : 1.0;
 
-    // Load-sensitive exhaust filter + dynamic bark resonance
-    const baseCut = this.engineType === 'V10' ? 4800 : this.engineType === 'V8' ? 4100 : 3250;
-    const cutoff = 420 + rpmNorm * baseCut * (0.4 + throttle * 0.78);
-    this.lowpass.frequency.setTargetAtTime(cutoff, now, 0.02);
+    // Wide screaming filter opening up above 10,000 RPM
+    const cutoff = 1100 + Math.pow(rpmNorm, 1.35) * 6200 * (0.45 + throttle * 0.75);
+    this.exhaustLow.frequency.setTargetAtTime(cutoff, now, 0.02);
 
     const engVol =
       (this.settings.engineVolume ?? 0.85) *
-      (0.26 + throttle * 0.44 + rpmNorm * 0.3) *
+      (0.30 + throttle * 0.40 + Math.pow(rpmNorm, 1.15) * 0.42) *
       cutMult;
-    this.engineGain.gain.setTargetAtTime(engVol, now, 0.018);
+    this.engineGain.gain.setTargetAtTime(engVol, now, 0.015);
 
-    // ---- 2026 F1 MGU-K Electric Inverter Scream (50/50 Hybrid!) ----
-    const isHybrid = this.engineType === 'V6H';
-    const isBrakingRegen = isHybrid && throttle < 0.08 && physics.speedMs > 18;
-    const mgukTargetVol = isHybrid
-      ? (this.settings.turboVolume ?? 0.7) * (0.08 + speedNorm * 0.28 + throttle * 0.22 + (isBrakingRegen ? 0.24 : 0))
-      : 0;
-    // Futuristic rising inverter pitch (drops slightly under regen braking)
-    const mgukFreq = isBrakingRegen
-      ? 620 + speedNorm * 1350
-      : 420 + speedNorm * 1950 + throttle * 240;
-
-    this.mgukOsc1.frequency.setTargetAtTime(mgukFreq, now, 0.035);
-    this.mgukOsc2.frequency.setTargetAtTime(mgukFreq * 1.98, now, 0.035);
-    this.mgukFilter.frequency.setTargetAtTime(mgukFreq * 1.25, now, 0.04);
-    this.mgukGain.gain.setTargetAtTime(mgukTargetVol, now, 0.03);
-
-    // ---- Raw 2026 Turbo Spool Whistle & Intake Air ----
-    const boost = throttle * rpmNorm;
-    const turboVol = isHybrid
-      ? (this.settings.turboVolume ?? 0.7) * (0.06 + boost * 0.46)
-      : (this.settings.turboVolume ?? 0.7) * (rpmNorm * 0.04);
-    const turboFreq = 1900 + rpmNorm * 3800 + throttle * 750;
-    this.turboOsc.frequency.setTargetAtTime(turboFreq, now, 0.04);
-    this.turboGain.gain.setTargetAtTime(turboVol * (physics.shiftTimer > 0 ? 0.45 : 1.0), now, 0.035);
-
-    this.turboNoiseFilter.frequency.setTargetAtTime(2400 + rpmNorm * 2800, now, 0.04);
-    this.turboNoiseGain.gain.setTargetAtTime(
-      isHybrid ? (this.settings.turboVolume ?? 0.7) * boost * 0.16 : 0,
+    // Carbon airbox intake howl screaming at high RPM
+    this.airboxFilter.frequency.setTargetAtTime(1200 + rpmNorm * 3800, now, 0.03);
+    this.airboxGain.gain.setTargetAtTime(
+      (this.settings.engineVolume ?? 0.85) * Math.pow(rpmNorm, 1.5) * (0.14 + throttle * 0.22) * cutMult,
       now,
-      0.035
+      0.025
     );
 
-    // Wastegate flutter on sharp lift-off (2026 no-MGU-H signature!)
-    if (isHybrid && this.lastTurboBoost > 0.58 && throttle < 0.15) {
-      this.triggerWastegateFlutter();
-    }
-    this.lastTurboBoost = boost;
+    // Subtle high-pitch transmission / intake whistle
+    const whistleVol = (this.settings.turboVolume ?? 0.7) * (this.engineType === 'V6H' ? 0.24 : 0.10) * rpmNorm;
+    this.turboOsc.frequency.setTargetAtTime(1600 + rpmNorm * 4200, now, 0.035);
+    this.turboGain.gain.setTargetAtTime(whistleVol * cutMult, now, 0.03);
 
-    // Subtle overrun exhaust crackle when coasting down from high RPM
+    // High-RPM overrun crackle on lift-off
     this.overrunTimer -= 0.016;
-    if (throttle < 0.08 && rpmNorm > 0.58 && this.overrunTimer <= 0 && Math.random() < 0.14) {
-      this.overrunTimer = 0.09 + Math.random() * 0.14;
-      this.triggerShiftPop(true);
+    if (throttle < 0.08 && rpmNorm > 0.52 && this.overrunTimer <= 0 && Math.random() < 0.16) {
+      this.overrunTimer = 0.08 + Math.random() * 0.14;
+      this.triggerShiftPop(false);
     }
-    this.lastThrottle = throttle;
 
-    // ---- Tire Screech & Off-road Gravel ----
+    // Tire screech & gravel
     const offRoad = physics.surface !== 'asphalt' && physics.surface !== 'curb';
     const spdFactor = Math.min(1, physics.speedMs / 34);
-    const screech = offRoad ? spdFactor * 0.30 : physics.tireSlip * spdFactor * 0.44;
+    const screech = offRoad ? spdFactor * 0.28 : physics.tireSlip * spdFactor * 0.42;
     this.tireFilter.frequency.setTargetAtTime(offRoad ? 240 : 1220 + physics.tireSlip * 520, now, 0.04);
     this.tireFilter.Q.setTargetAtTime(offRoad ? 1.1 : 6.0, now, 0.04);
     this.tireGain.gain.setTargetAtTime(screech * (this.settings.tireVolume ?? 0.6), now, 0.03);
 
-    // ---- Aerodynamic Wind Rush ----
-    const windLevel = Math.pow(speedNorm, 1.45) * 0.38;
+    // Wind rush
+    const windLevel = Math.pow(Math.min(1, physics.speedMs / 96), 1.45) * 0.36;
     this.windFilter.frequency.setTargetAtTime(260 + physics.speedMs * 19, now, 0.06);
     this.windGain.gain.setTargetAtTime(windLevel * (this.settings.windVolume ?? 0.45), now, 0.05);
   }
