@@ -293,6 +293,49 @@ export class OpenWorldGenerator {
       lm.add(s);
     }
 
+    // 5. Mount Chiliad towering peak (Southwest)
+    const chiliad = new THREE.Mesh(
+      new THREE.ConeGeometry(280, 128, 16),
+      new THREE.MeshLambertMaterial({ color: '#5d6b52', flatShading: false })
+    );
+    chiliad.position.set(-1050, 62, -380);
+    lm.add(chiliad);
+
+    // 6. Iconic Red Suspension Bridge (Gant Bridge leading to San Fierro!)
+    const bridgeDeck = new THREE.Mesh(
+      new THREE.BoxGeometry(24, 2, 340),
+      new THREE.MeshLambertMaterial({ color: '#2b2f36' })
+    );
+    bridgeDeck.position.set(-880, 18, 860);
+    lm.add(bridgeDeck);
+    const towerMat = new THREE.MeshLambertMaterial({ color: '#b53229' });
+    for (const tz of [760, 960]) {
+      const tL = new THREE.Mesh(new THREE.BoxGeometry(3.5, 86, 3.5), towerMat);
+      tL.position.set(-891, 43, tz);
+      lm.add(tL);
+      const tR = tL.clone();
+      tR.position.x = -869;
+      lm.add(tR);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(25, 3, 3), towerMat);
+      bar.position.set(-880, 74, tz);
+      lm.add(bar);
+    }
+
+    // 7. Las Venturas Glowing Pyramid Landmark (The Strip, Northeast!)
+    const pyramid = new THREE.Mesh(
+      new THREE.ConeGeometry(68, 72, 4),
+      new THREE.MeshStandardMaterial({ color: '#1b1e24', roughness: 0.25, metalness: 0.55 })
+    );
+    pyramid.position.set(520, 38, 1080);
+    pyramid.rotation.y = Math.PI / 4;
+    lm.add(pyramid);
+    const pyrBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.2, 4.5, 160, 10),
+      new THREE.MeshBasicMaterial({ color: '#fff3a8', transparent: true, opacity: 0.35 })
+    );
+    pyrBeam.position.set(520, 148, 1080);
+    lm.add(pyrBeam);
+
     this.group.add(lm);
   }
 
@@ -319,10 +362,14 @@ export class OpenWorldGenerator {
   }
 
   getBiomeAt(x, z) {
-    if (x < -340) return 'beach';
-    if (z > 280) return 'vinewood';
-    if (z < -280) return 'airport';
-    if (x > 260) return 'grove';
+    // Full San Andreas-inspired 3-city state layout!
+    if (z > 650 && x < -450) return 'san_fierro';
+    if (z > 650 && x >= -450) return 'venturas';
+    if (x < -640 && z <= 650 && z > -750) return 'chiliad';
+    if (x < -340 && x >= -640 && z <= 650) return 'beach';
+    if (z > 280 && z <= 650) return 'vinewood';
+    if (z < -280 && x >= -640) return 'airport';
+    if (x > 260 && z <= 650) return 'grove';
     return 'downtown';
   }
 
@@ -362,6 +409,21 @@ export class OpenWorldGenerator {
   }
 
   getBaseHeight(x, z) {
+    const biome = this.getBiomeAt(x, z);
+    // Las Venturas / Bone County desert
+    if (biome === 'venturas') {
+      return 2.0 + fbm2D(x * 0.0025, z * 0.0025, 3, this.seed + 31) * 8.5;
+    }
+    // San Fierro steep coastal hills
+    if (biome === 'san_fierro') {
+      return 2.5 + Math.abs(fbm2D(x * 0.0032, z * 0.0032, 3, this.seed + 47)) * 24;
+    }
+    // Mount Chiliad / Whetstone alpine countryside
+    if (biome === 'chiliad') {
+      const d = Math.hypot(x + 1050, z + 380);
+      const peak = Math.max(0, 1 - d / 360) * 90;
+      return 2.2 + peak + fbm2D(x * 0.0035, z * 0.0035, 3, this.seed + 61) * 14;
+    }
     // Santa Maria Beach slopes gently into the Pacific Ocean (west)
     if (x < -330) {
       const coastT = smoothstep(-330, -455, x);
@@ -482,7 +544,14 @@ export class OpenWorldGenerator {
       pos.setY(i, h);
 
       const biome = this.getBiomeAt(wx, wz);
-      if (wx < -335) {
+      if (biome === 'venturas') {
+        this.tmpColor.set('#d9b578'); // Bone County golden desert sand
+      } else if (biome === 'san_fierro') {
+        this.tmpColor.set('#7a877d'); // misty San Fierro coastal hills
+      } else if (biome === 'chiliad') {
+        const t = clamp((h - 10) / 70, 0, 1);
+        this.tmpColor.set('#4c753d').lerp(new THREE.Color('#7a7d78'), t);
+      } else if (wx < -335) {
         this.tmpColor.set('#e2c994'); // golden Santa Maria sand
       } else if (biome === 'vinewood') {
         const t = clamp((h - 4) / 40, 0, 1);
@@ -662,7 +731,7 @@ export class OpenWorldGenerator {
     // Avoid blocking Maze Bank plaza or LSIA runway
     if (biome === 'airport') return props;
 
-    if (biome === 'downtown') {
+    if (biome === 'downtown' || biome === 'san_fierro' || biome === 'venturas') {
       // Dense Los Santos skyline blocks in each quadrant
       const offsets = [
         [36, 36], [116, 36], [36, 116], [116, 116],
