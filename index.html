@@ -65,6 +65,7 @@
 
       <div class="start-actions">
         <button id="btn-play" class="btn btn-primary">DRIVE NOW</button>
+        <button id="btn-start-circuits" class="btn btn-secondary">CIRCUITS</button>
         <button id="btn-start-multiplayer" class="btn btn-secondary">MULTIPLAYER</button>
         <button id="btn-start-garage" class="btn btn-secondary">GARAGE</button>
         <button id="btn-start-settings" class="btn btn-secondary">SETTINGS</button>
@@ -104,6 +105,7 @@
     <div class="hud-top-left">
       <div class="hud-pill-row">
         <button id="btn-hud-garage" class="hud-btn" title="Garage (G)">GARAGE</button>
+        <button id="btn-hud-circuits" class="hud-btn" title="F1 Racing Circuits">CIRCUITS</button>
         <button id="btn-hud-team" class="hud-btn" title="Team Multiplayer (L)">TEAM</button>
         <button id="btn-hud-settings" class="hud-btn" title="Settings (P / Esc)">SETTINGS</button>
         <button id="btn-hud-road" class="hud-btn" title="Teleport to nearest road (T)">ROAD</button>
@@ -121,6 +123,12 @@
     </div>
 
     <!-- Top Center: Shift / Notification Toast -->
+    <div id="race-hud" class="race-hud hidden">
+      <span id="race-track">MONZA</span>
+      <span id="race-lap">LAP 1/3</span>
+      <span id="race-time">00:00.000</span>
+      <span id="race-best">BEST --:--.---</span>
+    </div>
     <div id="shift-toast" class="shift-toast" aria-live="polite"></div>
 
     <!-- Top Right: Minimap -->
@@ -217,6 +225,20 @@
     </div>
   </div>
 
+  <!-- F1 Racing Circuits Modal -->
+  <div id="circuits-modal" class="modal hidden">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <div>
+          <h2>F1 CIRCUITS &amp; MAPS</h2>
+          <p class="modal-sub">Pick an iconic circuit to race timed laps solo or with teammates — synced automatically in Team Mode.</p>
+        </div>
+        <button class="icon-close" data-close="circuits-modal">✕</button>
+      </div>
+      <div id="circuit-grid" class="car-grid"></div>
+    </div>
+  </div>
+
   <!-- Team Multiplayer Modal -->
   <div id="team-modal" class="modal hidden">
     <div class="modal-card modal-team">
@@ -295,6 +317,6 @@
   </div>
   <!-- END AADS AD UNIT 2467369 -->
 
-  <script type="module" src="js/main.js?v=sa_details"></script>
+  <script type="module" src="js/main.js?v=circuits"></script>
 </body>
 </html>
