@@ -138,14 +138,32 @@
       <div id="hud-coords" class="minimap-coords">0, 0</div>
     </div>
 
-    <!-- Bottom Left: Assists / Input Telemetry -->
+    <!-- Bottom Left: Telemetry + F1 25 Car Damage Diagram -->
     <div id="telemetry-panel" class="telemetry-panel">
+      <div class="dmg-diagram-wrap">
+        <svg viewBox="0 0 80 120" width="54" height="82" aria-label="Car Damage">
+          <rect id="dmg-fw" x="14" y="6" width="52" height="10" rx="3" fill="#1fe074" />
+          <rect id="dmg-fl" x="8" y="24" width="12" height="22" rx="3" fill="#1fe074" />
+          <rect id="dmg-fr" x="60" y="24" width="12" height="22" rx="3" fill="#1fe074" />
+          <path id="dmg-floor" d="M26 18 L54 18 L58 84 L22 84 Z" fill="#1fe074" opacity="0.85" />
+          <rect id="dmg-eng" x="32" y="48" width="16" height="24" rx="4" fill="#1fe074" stroke="#0b1018" stroke-width="1.5" />
+          <rect id="dmg-rl" x="6" y="74" width="14" height="26" rx="3" fill="#1fe074" />
+          <rect id="dmg-rr" x="60" y="74" width="14" height="26" rx="3" fill="#1fe074" />
+          <rect id="dmg-rw" x="18" y="104" width="44" height="10" rx="2" fill="#1fe074" />
+        </svg>
+        <div class="dmg-stats">
+          <div>FW <span id="dmg-fw-pct">100%</span></div>
+          <div>RW <span id="dmg-rw-pct">100%</span></div>
+          <div>FL <span id="dmg-flr-pct">100%</span></div>
+          <div>PU <span id="dmg-eng-pct">100%</span></div>
+        </div>
+      </div>
       <div class="assist-badges">
         <span id="badge-trans" class="badge on">MAN</span>
         <span id="badge-drs" class="badge">DRS</span>
+        <span id="badge-ers" class="badge ers-on">MED</span>
         <span id="badge-abs" class="badge on">ABS</span>
         <span id="badge-tcs" class="badge on">TCS</span>
-        <span id="badge-esc" class="badge on">ESC</span>
       </div>
       <div class="pedal-bars">
         <div class="bar-col">
@@ -168,12 +186,12 @@
       <div class="cam-label" id="hud-cam-label">CHASE</div>
     </div>
 
-    <!-- Bottom Right: F1 Cluster (Shift Lights, RPM Arc, Gear, Speed) -->
+    <!-- Bottom Right: F1 25 Broadcast Cluster (15 Shift Lights, RPM, Gear, Speed, ERS) -->
     <div id="cluster" class="cluster">
       <div id="shift-lights" class="shift-lights">
-        <span class="sl g"></span><span class="sl g"></span><span class="sl g"></span>
-        <span class="sl r"></span><span class="sl r"></span><span class="sl r"></span>
-        <span class="sl b"></span><span class="sl b"></span><span class="sl b"></span>
+        <span class="sl g"></span><span class="sl g"></span><span class="sl g"></span><span class="sl g"></span><span class="sl g"></span>
+        <span class="sl r"></span><span class="sl r"></span><span class="sl r"></span><span class="sl r"></span><span class="sl r"></span>
+        <span class="sl b"></span><span class="sl b"></span><span class="sl b"></span><span class="sl b"></span><span class="sl b"></span>
       </div>
       <div class="cluster-main">
         <div class="gear-box">
@@ -191,6 +209,11 @@
       <div class="rpm-row">
         <span id="hud-rpm-text">1,200 RPM</span>
         <span id="hud-max-rpm">19,000 MAX</span>
+      </div>
+      <div class="ers-row">
+        <span class="ers-label">ERS <b id="hud-ers-mode">MED</b></span>
+        <div class="ers-track"><div id="hud-ers-fill" class="ers-fill"></div></div>
+        <span id="hud-ers-pct">100%</span>
       </div>
     </div>
 
@@ -349,6 +372,6 @@
   </div>
   <!-- END AADS AD UNIT 2467369 -->
 
-  <script type="module" src="js/main.js?v=gta_map"></script>
+  <script type="module" src="js/main.js?v=f1_25"></script>
 </body>
 </html>
