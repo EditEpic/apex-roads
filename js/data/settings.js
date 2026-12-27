@@ -25,12 +25,12 @@ export const DEFAULT_SETTINGS = {
   driftAssist: false,
   downforceScale: 1.0,           // 0.5 - 1.6
 
-  // Graphics (Low-end friendly!)
-  qualityPreset: 'medium',
-  resolutionScale: 0.9,          // 0.5 - 1.0
-  drawDistance: 3,               // 2 - 5 chunks radius
-  foliageDensity: 0.7,           // 0 - 1.0
-  shadows: false,
+  // Graphics (High-Poly GTA San Andreas Default!)
+  qualityPreset: 'high',
+  resolutionScale: 1.0,          // 0.5 - 1.0
+  drawDistance: 4,               // 2 - 5 chunks radius
+  foliageDensity: 1.0,           // 0 - 1.0
+  shadows: true,
   antialias: true,
   fog: true,
   particles: true,
