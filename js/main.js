@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { F1_CARS, getCarById } from './data/cars.js';
+import { F1_CARS, getCarById } from './data/cars.js?v=2026b';
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, applyQualityPreset } from './data/settings.js';
-import { OpenWorldGenerator } from './world/worldGen.js';
+import { OpenWorldGenerator } from './world/worldGen.js?v=2026b';
 import { buildF1CarMesh } from './car/carModel.js';
-import { F1Physics } from './car/physics.js';
-import { F1EngineAudio } from './audio/engineAudio.js?v=2026';
+import { F1Physics } from './car/physics.js?v=2026b';
+import { F1EngineAudio } from './audio/engineAudio.js?v=2026b';
 import { TeamMultiplayer, generateTeamCode, sanitizeTeamCode } from './net/multiplayer.js';
 import { clamp, lerp } from './utils/noise.js';
 
@@ -66,6 +66,53 @@ scene.add(sunLight);
 const headLight = new THREE.SpotLight('#fff6df', 0, 120, Math.PI / 5, 0.45);
 scene.add(headLight);
 scene.add(headLight.target);
+
+// Stylized GTA San Andreas gradient sky dome + glowing sun disc + drifting clouds
+const skyCanvas = document.createElement('canvas');
+skyCanvas.width = 4;
+skyCanvas.height = 256;
+const skyCtx = skyCanvas.getContext('2d');
+const skyTex = new THREE.CanvasTexture(skyCanvas);
+const skyDome = new THREE.Mesh(
+  new THREE.SphereGeometry(1200, 16, 12),
+  new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false, depthWrite: false })
+);
+scene.add(skyDome);
+
+const sunDisc = new THREE.Mesh(
+  new THREE.SphereGeometry(28, 14, 12),
+  new THREE.MeshBasicMaterial({ color: '#fff3c4', fog: false })
+);
+scene.add(sunDisc);
+
+const cloudGroup = new THREE.Group();
+const cloudMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.72, fog: false });
+const cloudGeo = new THREE.BoxGeometry(1, 1, 1);
+for (let i = 0; i < 24; i++) {
+  const c = new THREE.Group();
+  const a = (i / 24) * Math.PI * 2;
+  const dist = 240 + (i % 5) * 140;
+  c.position.set(Math.cos(a) * dist, 110 + (i % 3) * 28, Math.sin(a) * dist);
+  for (let p = 0; p < 3; p++) {
+    const puff = new THREE.Mesh(cloudGeo, cloudMat);
+    puff.scale.set(28 + (p * 11), 8 + (p % 2) * 5, 18 + (p * 6));
+    puff.position.set((p - 1) * 18, (p % 2) * 4, (p - 1) * 4);
+    c.add(puff);
+  }
+  cloudGroup.add(c);
+}
+scene.add(cloudGroup);
+
+function updateSkyGradient(topColor, midColor, horizonColor) {
+  const grad = skyCtx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0.0, topColor);
+  grad.addColorStop(0.45, midColor);
+  grad.addColorStop(0.62, horizonColor);
+  grad.addColorStop(1.0, horizonColor);
+  skyCtx.fillStyle = grad;
+  skyCtx.fillRect(0, 0, 4, 256);
+  skyTex.needsUpdate = true;
+}
 
 // Rain particles (lightweight points)
 const rainGeo = new THREE.BufferGeometry();
@@ -221,7 +268,17 @@ function applyAtmosphere() {
   if (isFog) skyCol.lerp(new THREE.Color('#b8c4cf'), 0.55);
 
   scene.background = skyCol;
-  const fogNear = isFog ? 28 : settings.drawDistance * 70;
+  // Paint rich warm GTA-SA sky gradient matching current time of day
+  const topCol = new THREE.Color(pal.sky).multiplyScalar(settings.timeOfDay === 'night' ? 0.65 : 0.72).offsetHSL(0.02, 0.12, -0.14);
+  const midCol = skyCol.clone();
+  const horCol = new THREE.Color(pal.fog);
+  updateSkyGradient(`#${topCol.getHexString()}`, `#${midCol.getHexString()}`, `#${horCol.getHexString()}`);
+  sunDisc.material.color.set(settings.timeOfDay === 'night' ? '#d8e6ff' : pal.sun);
+  sunDisc.visible = !isOvercast && !isFog;
+  cloudMat.opacity = settings.timeOfDay === 'night' ? 0.18 : isOvercast ? 0.85 : 0.68;
+  cloudMat.color.set(settings.timeOfDay === 'night' ? '#2c3d5c' : settings.timeOfDay === 'sunset' ? '#ffd0b0' : '#ffffff');
+
+  const fogNear = isFog ? 28 : settings.drawDistance * 75;
   const fogFar = isFog ? 190 : settings.drawDistance * 165;
   scene.fog = settings.fog ? new THREE.Fog(isFog ? '#b8c4cf' : pal.fog, fogNear, fogFar) : null;
 
@@ -875,6 +932,13 @@ function loop(now) {
       speedKmh: Math.round(Math.abs(physics.forwardSpeed) * 3.6)
     });
   }
+  // Keep sky dome, sun disc, and drifting clouds centered around player
+  skyDome.position.set(physics.x, physics.y, physics.z);
+  const sp = (TIME_PALETTES[settings.timeOfDay] || TIME_PALETTES.golden).sunPos;
+  sunDisc.position.set(physics.x + sp[0] * 6, physics.y + sp[1] * 6, physics.z + sp[2] * 6);
+  cloudGroup.position.set(physics.x, 0, physics.z);
+  cloudGroup.rotation.y += dt * 0.004;
+
   updateRemoteCars(dt);
 
   renderer.render(scene, camera);
