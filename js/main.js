@@ -4,8 +4,8 @@ import { DEFAULT_SETTINGS, loadSettings, saveSettings, applyQualityPreset } from
 import { OpenWorldGenerator } from './world/worldGen.js?v=sa_1to2';
 import { F1_CIRCUITS, getCircuitById, F1CircuitWorld } from './world/circuits.js?v=circuits';
 import { buildF1CarMesh } from './car/carModel.js';
-import { F1Physics } from './car/physics.js?v=circuits';
-import { F1EngineAudio } from './audio/engineAudio.js?v=circuits';
+import { F1Physics } from './car/physics.js?v=f1_25';
+import { F1EngineAudio } from './audio/engineAudio.js?v=f1_25';
 import { TeamMultiplayer, generateTeamCode, sanitizeTeamCode } from './net/multiplayer.js';
 import { clamp, lerp } from './utils/noise.js';
 
@@ -238,6 +238,9 @@ function onKeyDown(e) {
       showToast(settings.muted ? 'AUDIO MUTED' : 'AUDIO ON', 'info');
     } else if (e.code === 'KeyG') {
       toggleModal('garage-modal');
+    } else if (e.code === 'KeyB') {
+      const m = physics.cycleErsMode();
+      showToast(`ERS: ${m}`, 'info');
     } else if (e.code === 'Tab') {
       e.preventDefault();
       toggleModal('map-modal');
@@ -371,7 +374,6 @@ function updateHudStatic() {
   document.getElementById('badge-trans').textContent = transLabel;
   document.getElementById('badge-abs').classList.toggle('on', !!settings.abs);
   document.getElementById('badge-tcs').classList.toggle('on', !!settings.tcs);
-  document.getElementById('badge-esc').classList.toggle('on', !!settings.esc);
 
   // Start overlay preview
   document.getElementById('start-car-name').textContent = currentCar.name;
@@ -968,8 +970,48 @@ function updateHud(input) {
     sl.classList.toggle('lit', blink ? true : i < litCount);
   });
 
+  // Hold O for instant ERS Overtake boost!
+  physics.overtakeHeld = keys.has('KeyO');
+
+  // Drive-through Pit Stop repair at either Pit Garage icon!
+  if (activeMapId === 'open_world') {
+    const nearPitLS = Math.hypot(physics.x + 160, physics.z + 160) < 22;
+    const nearPitLV = Math.hypot(physics.x - 520, physics.z - 960) < 22;
+    if ((nearPitLS || nearPitLV) && (physics.damage.frontWing > 0.05 || physics.damage.tires[0] > 0.1 || physics.ersCharge < 90)) {
+      physics.repairAll();
+      showToast('PIT STOP: REPAIRED & FRESH TIRES', 'perfect');
+    }
+  }
+
   // Badges & bars
   document.getElementById('badge-drs').classList.toggle('drs-on', physics.drsActive);
+  const ersModeShort = physics.ersMode === 'OVERTAKE' ? 'OVT' : physics.ersMode === 'HOTLAP' ? 'HOT' : physics.ersMode === 'MEDIUM' ? 'MED' : 'OFF';
+  const ersPct = Math.round(physics.ersCharge);
+  document.getElementById('badge-ers').textContent = ersModeShort;
+  document.getElementById('hud-ers-mode').textContent = ersModeShort;
+  document.getElementById('hud-ers-fill').style.width = `${ersPct}%`;
+  document.getElementById('hud-ers-pct').textContent = `${ersPct}%`;
+
+  // Update F1 25 Car Damage Diagram colors (green -> yellow -> orange -> red)
+  const dmgColor = (wear) => {
+    if (wear < 0.25) return '#1fe074';
+    if (wear < 0.55) return '#ffdf38';
+    if (wear < 0.80) return '#ff8000';
+    return '#ff2e4c';
+  };
+  document.getElementById('dmg-fw').setAttribute('fill', dmgColor(physics.damage.frontWing));
+  document.getElementById('dmg-rw').setAttribute('fill', dmgColor(physics.damage.rearWing));
+  document.getElementById('dmg-floor').setAttribute('fill', dmgColor(physics.damage.floor));
+  document.getElementById('dmg-eng').setAttribute('fill', dmgColor(physics.damage.engine));
+  document.getElementById('dmg-fl').setAttribute('fill', dmgColor(physics.damage.tires[0]));
+  document.getElementById('dmg-fr').setAttribute('fill', dmgColor(physics.damage.tires[1]));
+  document.getElementById('dmg-rl').setAttribute('fill', dmgColor(physics.damage.tires[2]));
+  document.getElementById('dmg-rr').setAttribute('fill', dmgColor(physics.damage.tires[3]));
+  document.getElementById('dmg-fw-pct').textContent = `${Math.round((1 - physics.damage.frontWing) * 100)}%`;
+  document.getElementById('dmg-rw-pct').textContent = `${Math.round((1 - physics.damage.rearWing) * 100)}%`;
+  document.getElementById('dmg-flr-pct').textContent = `${Math.round((1 - physics.damage.floor) * 100)}%`;
+  document.getElementById('dmg-eng-pct').textContent = `${Math.round((1 - physics.damage.engine) * 100)}%`;
+
   document.getElementById('bar-throttle').style.height = `${Math.round(input.throttle * 100)}%`;
   document.getElementById('bar-brake').style.height = `${Math.round(input.brake * 100)}%`;
   document.getElementById('bar-clutch').style.height = `${Math.round(physics.clutch * 100)}%`;
