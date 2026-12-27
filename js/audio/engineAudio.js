@@ -65,12 +65,11 @@ export class F1EngineAudio {
 
     this.masterGain = ctx.createGain();
     this.masterGain.gain.value = 0.0;
-    this.masterGain.connect(ctx.destination);
 
-    // Subtle master limiter/compressor so high-RPM layers stay punchy without clipping
+    // Master limiter/compressor so high-RPM layers stay punchy without clipping
     const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -14;
-    comp.knee.value = 18;
+    comp.threshold.value = -12;
+    comp.knee.value = 16;
     comp.ratio.value = 6;
     comp.attack.value = 0.004;
     comp.release.value = 0.08;
