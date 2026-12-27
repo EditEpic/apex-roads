@@ -238,11 +238,18 @@ function onKeyDown(e) {
       showToast(settings.muted ? 'AUDIO MUTED' : 'AUDIO ON', 'info');
     } else if (e.code === 'KeyG') {
       toggleModal('garage-modal');
+    } else if (e.code === 'Tab') {
+      e.preventDefault();
+      toggleModal('map-modal');
     } else if (e.code === 'KeyL') {
       toggleModal('team-modal');
     } else if (e.code === 'KeyP' || e.code === 'Escape') {
       if (!document.getElementById('garage-modal').classList.contains('hidden')) {
         closeModal('garage-modal');
+      } else if (!document.getElementById('map-modal').classList.contains('hidden')) {
+        closeModal('map-modal');
+      } else if (!document.getElementById('circuits-modal').classList.contains('hidden')) {
+        closeModal('circuits-modal');
       } else if (!document.getElementById('team-modal').classList.contains('hidden')) {
         closeModal('team-modal');
       } else if (started) {
@@ -421,6 +428,7 @@ function openModal(id) {
   document.getElementById(id).classList.remove('hidden');
   paused = true;
   if (id === 'garage-modal') renderGarage();
+  if (id === 'map-modal') renderWorldMap();
   if (id === 'circuits-modal') renderCircuits();
   if (id === 'settings-modal') renderSettingsTab();
 }
@@ -429,6 +437,7 @@ function closeModal(id) {
   document.getElementById(id).classList.add('hidden');
   const anyOpen =
     !document.getElementById('garage-modal').classList.contains('hidden') ||
+    !document.getElementById('map-modal').classList.contains('hidden') ||
     !document.getElementById('circuits-modal').classList.contains('hidden') ||
     !document.getElementById('team-modal').classList.contains('hidden') ||
     !document.getElementById('settings-modal').classList.contains('hidden');
@@ -723,6 +732,8 @@ document.getElementById('btn-start-settings').addEventListener('click', () => {
 });
 
 document.getElementById('btn-hud-garage').addEventListener('click', () => openModal('garage-modal'));
+document.getElementById('btn-hud-map').addEventListener('click', () => openModal('map-modal'));
+document.getElementById('minimap-wrap').addEventListener('click', () => openModal('map-modal'));
 document.getElementById('btn-hud-circuits').addEventListener('click', () => openModal('circuits-modal'));
 document.getElementById('btn-hud-team').addEventListener('click', () => openModal('team-modal'));
 document.getElementById('btn-hud-settings').addEventListener('click', () => openModal('settings-modal'));
@@ -900,6 +911,21 @@ function drawMinimap() {
       mctx.arc(mx, my, 4, 0, Math.PI * 2);
       mctx.fill();
     }
+  }
+
+  // GPS Waypoint marker on minimap (if set)
+  if (mapWaypoint) {
+    const wx = w / 2 + (mapWaypoint.x - physics.x) / scale;
+    const wy = h / 2 + (mapWaypoint.z - physics.z) / scale;
+    const clampedX = clamp(wx, 8, w - 8);
+    const clampedY = clamp(wy, 8, h - 8);
+    mctx.fillStyle = '#ffdf38';
+    mctx.strokeStyle = '#000';
+    mctx.lineWidth = 2;
+    mctx.beginPath();
+    mctx.arc(clampedX, clampedY, 5, 0, Math.PI * 2);
+    mctx.fill();
+    mctx.stroke();
   }
 
   // Player arrow at center
@@ -1320,6 +1346,186 @@ if (urlTeam) {
 } else {
   mpCodeInput.value = generateTeamCode();
 }
+
+// ---- Interactive Full-Screen GTA-Style World Map & POIs ----
+const MAP_POIS = [
+  { id: 'mazebank', name: 'Maze Bank Tower', icon: '🏛', x: -48, z: 48, yaw: 0, color: '#00d2ff' },
+  { id: 'nightclub', name: 'Downtown Lounge & Club', icon: '🍸', x: 140, z: -80, yaw: 0, color: '#ff2e88' },
+  { id: 'pit_ls', name: 'LS Pit Garage (Pay & Spray)', icon: '🔧', x: -160, z: -160, yaw: 0, color: '#ffd200' },
+  { id: 'vinewood', name: 'Vinewood Sign & Hills', icon: '⭐', x: 0, z: 320, yaw: 0, color: '#ffffff' },
+  { id: 'pier', name: 'Santa Maria Beach & Pier', icon: '🎡', x: -390, z: 0, yaw: -Math.PI / 2, color: '#ff9640' },
+  { id: 'grove', name: 'Grove Street / Ganton', icon: '🏠', x: 340, z: 0, yaw: Math.PI / 2, color: '#22f078' },
+  { id: 'airport', name: 'LSIA Speed Runway (620m)', icon: '✈', x: -240, z: -460, yaw: Math.PI / 2, color: '#47c7fc' },
+  { id: 'chiliad', name: 'Mount Chiliad Summit', icon: '⛰', x: -780, z: -320, yaw: 0, color: '#b5d69c' },
+  { id: 'san_fierro', name: 'San Fierro (Gant Bridge)', icon: '🌉', x: -880, z: 740, yaw: 0, color: '#ff5d38' },
+  { id: 'venturas', name: 'Las Venturas Strip & Pyramid', icon: '🔺', x: 320, z: 820, yaw: 0, color: '#ffdf38' },
+  { id: 'pit_lv', name: 'Venturas Pit Garage', icon: '🔧', x: 520, z: 960, yaw: 0, color: '#ffd200' }
+];
+
+let selectedMapPoi = MAP_POIS[0];
+let mapWaypoint = null; // { x, z, name }
+const wmapCanvas = document.getElementById('world-map-canvas');
+const wmCtx = wmapCanvas.getContext('2d');
+const MAP_WORLD_HALF = 1600;
+
+function worldToMap(wx, wz) {
+  const s = wmapCanvas.width;
+  return {
+    mx: ((wx + MAP_WORLD_HALF) / (MAP_WORLD_HALF * 2)) * s,
+    my: ((MAP_WORLD_HALF - wz) / (MAP_WORLD_HALF * 2)) * s
+  };
+}
+
+function mapToWorld(mx, my) {
+  const s = wmapCanvas.width;
+  return {
+    wx: (mx / s) * (MAP_WORLD_HALF * 2) - MAP_WORLD_HALF,
+    wz: MAP_WORLD_HALF - (my / s) * (MAP_WORLD_HALF * 2)
+  };
+}
+
+function updateMapSidebar() {
+  const d = Math.round(Math.hypot(selectedMapPoi.x - physics.x, selectedMapPoi.z - physics.z));
+  document.getElementById('map-sel-icon').textContent = selectedMapPoi.icon;
+  document.getElementById('map-sel-name').textContent = selectedMapPoi.name;
+  document.getElementById('map-sel-dist').textContent = `${d} m away (${Math.round(selectedMapPoi.x)}, ${Math.round(selectedMapPoi.z)})`;
+
+  const list = document.getElementById('map-poi-list');
+  list.innerHTML = MAP_POIS.map((p) => {
+    const dist = Math.round(Math.hypot(p.x - physics.x, p.z - physics.z));
+    return `
+      <div class="map-poi-item ${selectedMapPoi.id === p.id ? 'selected' : ''}" data-poi-id="${p.id}">
+        <span>${p.icon}</span>
+        <span>${p.name}</span>
+        <span>${dist}m</span>
+      </div>
+    `;
+  }).join('');
+
+  list.querySelectorAll('[data-poi-id]').forEach((el) => {
+    el.addEventListener('click', () => {
+      selectedMapPoi = MAP_POIS.find((p) => p.id === el.dataset.poiId) || MAP_POIS[0];
+      renderWorldMap();
+    });
+  });
+}
+
+function renderWorldMap() {
+  const s = wmapCanvas.width;
+  wmCtx.fillStyle = '#0e4a6d'; // Pacific Ocean
+  wmCtx.fillRect(0, 0, s, s);
+
+  // Island regions painted in crisp GTA San Andreas colors
+  const drawRect = (x0, z0, x1, z1, col) => {
+    const a = worldToMap(x0, z1);
+    const b = worldToMap(x1, z0);
+    wmCtx.fillStyle = col;
+    wmCtx.fillRect(a.mx, a.my, b.mx - a.mx, b.my - a.my);
+  };
+
+  drawRect(-1420, -1420, 1420, 1420, '#507a3d'); // Base island green
+  drawRect(-260, 620, 1420, 1420, '#d9b578');    // Las Venturas Desert
+  drawRect(-1420, 620, -260, 1420, '#78877c');   // San Fierro Hills
+  drawRect(-1420, -760, -640, 620, '#466b38');   // Mount Chiliad / Whetstone
+  drawRect(-520, -560, -335, 620, '#e2c994');    // Santa Maria Beach
+  drawRect(-335, -280, 260, 280, '#8f8b80');     // Downtown Los Santos
+  drawRect(-640, -640, 1420, -280, '#696e73');   // LSIA Airport Apron
+  drawRect(-310, -481, 310, -439, '#22262c');    // LSIA Runway
+
+  // Street Grid lines
+  wmCtx.strokeStyle = 'rgba(30, 34, 42, 0.55)';
+  wmCtx.lineWidth = 2;
+  for (let g = -1280; g <= 1280; g += 160) {
+    const a = worldToMap(g, -1400), b = worldToMap(g, 1400);
+    wmCtx.beginPath(); wmCtx.moveTo(a.mx, a.my); wmCtx.lineTo(b.mx, b.my); wmCtx.stroke();
+    const c = worldToMap(-1400, g), d = worldToMap(1400, g);
+    wmCtx.beginPath(); wmCtx.moveTo(c.mx, c.my); wmCtx.lineTo(d.mx, d.my); wmCtx.stroke();
+  }
+
+  // City labels
+  wmCtx.font = 'bold 13px system-ui, sans-serif';
+  wmCtx.textAlign = 'center';
+  wmCtx.fillStyle = 'rgba(255,255,255,0.85)';
+  const lbl = (txt, x, z) => { const p = worldToMap(x, z); wmCtx.fillText(txt, p.mx, p.my); };
+  lbl('LOS SANTOS', 20, -40);
+  lbl('SAN FIERRO', -880, 1020);
+  lbl('LAS VENTURAS', 520, 1060);
+  lbl('MOUNT CHILIAD', -1050, -380);
+
+  // Waypoint highlight ring
+  if (mapWaypoint) {
+    const wp = worldToMap(mapWaypoint.x, mapWaypoint.z);
+    wmCtx.strokeStyle = '#ffdf38';
+    wmCtx.lineWidth = 3;
+    wmCtx.beginPath();
+    wmCtx.arc(wp.mx, wp.my, 12, 0, Math.PI * 2);
+    wmCtx.stroke();
+  }
+
+  // Draw POI Icons
+  wmCtx.font = '18px system-ui, sans-serif';
+  wmCtx.textBaseline = 'middle';
+  for (const p of MAP_POIS) {
+    const pt = worldToMap(p.x, p.z);
+    const isSel = selectedMapPoi.id === p.id;
+    wmCtx.fillStyle = isSel ? 'rgba(0, 210, 255, 0.92)' : 'rgba(10, 14, 22, 0.85)';
+    wmCtx.beginPath();
+    wmCtx.arc(pt.mx, pt.my, isSel ? 15 : 12, 0, Math.PI * 2);
+    wmCtx.fill();
+    wmCtx.fillText(p.icon, pt.mx, pt.my + 1);
+  }
+
+  // Teammates on map
+  for (const r of remoteCarMeshes.values()) {
+    const rp = worldToMap(r.target.x, r.target.z);
+    wmCtx.fillStyle = '#00d2ff';
+    wmCtx.beginPath();
+    wmCtx.arc(rp.mx, rp.my, 6, 0, Math.PI * 2);
+    wmCtx.fill();
+  }
+
+  // Player red marker arrow
+  const pp = worldToMap(physics.x, physics.z);
+  wmCtx.fillStyle = '#ff2e4c';
+  wmCtx.strokeStyle = '#fff';
+  wmCtx.lineWidth = 2;
+  wmCtx.beginPath();
+  wmCtx.arc(pp.mx, pp.my, 7, 0, Math.PI * 2);
+  wmCtx.fill();
+  wmCtx.stroke();
+
+  updateMapSidebar();
+}
+
+wmapCanvas.addEventListener('click', (e) => {
+  const rect = wmapCanvas.getBoundingClientRect();
+  const mx = (e.clientX - rect.left) * (wmapCanvas.width / rect.width);
+  const my = (e.clientY - rect.top) * (wmapCanvas.height / rect.height);
+  const { wx, wz } = mapToWorld(mx, my);
+
+  // Snap to nearby icon if clicked close, else custom map pin
+  let hit = null;
+  for (const p of MAP_POIS) {
+    if (Math.hypot(p.x - wx, p.z - wz) < 140) { hit = p; break; }
+  }
+  selectedMapPoi = hit || { id: 'custom', name: 'Custom Pin', icon: '📍', x: wx, z: wz, yaw: 0, color: '#ffdf38' };
+  renderWorldMap();
+});
+
+document.getElementById('btn-map-waypoint').addEventListener('click', () => {
+  mapWaypoint = { x: selectedMapPoi.x, z: selectedMapPoi.z, name: selectedMapPoi.name };
+  showToast(`GPS SET: ${selectedMapPoi.name.toUpperCase()}`, 'info');
+  renderWorldMap();
+});
+
+document.getElementById('btn-map-tp').addEventListener('click', () => {
+  if (activeMapId !== 'open_world') switchMap('open_world', true);
+  const info = world.getSurfaceInfo(selectedMapPoi.x, selectedMapPoi.z);
+  physics.spawn(selectedMapPoi.x, info.height + 0.6, selectedMapPoi.z, selectedMapPoi.yaw || 0);
+  world.update(selectedMapPoi.x, selectedMapPoi.z);
+  closeModal('map-modal');
+  showToast(`ARRIVED: ${selectedMapPoi.name.toUpperCase()}`, 'perfect');
+});
 
 // Initialize visuals immediately
 applyRendererSettings();
