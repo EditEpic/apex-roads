@@ -1,0 +1,842 @@
+import * as THREE from 'three';
+import { F1_CARS, getCarById } from './data/cars.js';
+import { DEFAULT_SETTINGS, loadSettings, saveSettings, applyQualityPreset } from './data/settings.js';
+import { OpenWorldGenerator } from './world/worldGen.js';
+import { buildF1CarMesh } from './car/carModel.js';
+import { F1Physics } from './car/physics.js';
+import { F1EngineAudio } from './audio/engineAudio.js';
+import { clamp, lerp } from './utils/noise.js';
+
+// ---- Atmosphere palettes (Time of Day) ----
+const TIME_PALETTES = {
+  dawn:    { sky: '#f2a98d', fog: '#e3b09c', sun: '#ffd3b0', sunInt: 1.1, hemiSky: '#90b4e8', hemiGnd: '#6b5d52', sunPos: [90, 28, 120] },
+  morning: { sky: '#9ecdf5', fog: '#b9daf5', sun: '#fff4df', sunInt: 1.4, hemiSky: '#cde6ff', hemiGnd: '#6e7e62', sunPos: [100, 75, 80] },
+  noon:    { sky: '#70b7f5', fog: '#a3d0f5', sun: '#ffffff', sunInt: 1.65, hemiSky: '#d4ecff', hemiGnd: '#728268', sunPos: [40, 140, 60] },
+  golden:  { sky: '#e6b88a', fog: '#dfb690', sun: '#ffd29d', sunInt: 1.5, hemiSky: '#9cc2ea', hemiGnd: '#6e644c', sunPos: [-120, 42, -70] },
+  sunset:  { sky: '#c46f6a', fog: '#b8766a', sun: '#ff9666', sunInt: 1.25, hemiSky: '#6876a8', hemiGnd: '#4f4038', sunPos: [-140, 18, -40] },
+  night:   { sky: '#0c1424', fog: '#101a2e', sun: '#8cb4ff', sunInt: 0.45, hemiSky: '#233558', hemiGnd: '#121822', sunPos: [80, 90, -80] }
+};
+
+const CAMERA_MODES = ['chase', 'low_chase', 'tcam', 'cockpit', 'hood'];
+const CAMERA_LABELS = {
+  chase: 'CHASE CAM',
+  low_chase: 'LOW CHASE',
+  tcam: 'F1 T-CAM',
+  cockpit: 'COCKPIT',
+  hood: 'NOSE CAM'
+};
+
+// ---- State ----
+const settings = loadSettings();
+let currentCar = getCarById(settings.carId);
+let started = false;
+let paused = false;
+let activeSettingsTab = 'controls';
+let lastFrameTime = performance.now();
+let fpsAcc = 0;
+let fpsFrames = 0;
+let displayedFps = 60;
+let toastTimeout = null;
+let frameLimiterLast = 0;
+
+// ---- Three.js setup ----
+const canvas = document.getElementById('game-canvas');
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: settings.antialias,
+  powerPreference: 'high-performance'
+});
+renderer.shadowMap.enabled = settings.shadows;
+renderer.shadowMap.type = THREE.BasicShadowMap;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(settings.fov, window.innerWidth / window.innerHeight, 0.15, 1600);
+
+const hemiLight = new THREE.HemisphereLight('#cde6ff', '#6e7e62', 0.9);
+scene.add(hemiLight);
+
+const sunLight = new THREE.DirectionalLight('#ffd29d', 1.45);
+sunLight.position.set(-120, 42, -70);
+sunLight.shadow.mapSize.width = 1024;
+sunLight.shadow.mapSize.height = 1024;
+scene.add(sunLight);
+
+// Headlight for night driving
+const headLight = new THREE.SpotLight('#fff6df', 0, 120, Math.PI / 5, 0.45);
+scene.add(headLight);
+scene.add(headLight.target);
+
+// Rain particles (lightweight points)
+const rainGeo = new THREE.BufferGeometry();
+const RAIN_COUNT = 550;
+const rainPos = new Float32Array(RAIN_COUNT * 3);
+for (let i = 0; i < RAIN_COUNT; i++) {
+  rainPos[i * 3] = (Math.random() - 0.5) * 90;
+  rainPos[i * 3 + 1] = Math.random() * 45;
+  rainPos[i * 3 + 2] = (Math.random() - 0.5) * 90;
+}
+rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+const rainMat = new THREE.PointsMaterial({ color: '#c4dcff', size: 0.25, transparent: true, opacity: 0.55 });
+const rainPoints = new THREE.Points(rainGeo, rainMat);
+rainPoints.visible = false;
+scene.add(rainPoints);
+
+// World, Car, Physics, Audio
+const world = new OpenWorldGenerator(settings);
+scene.add(world.group);
+
+let carMesh = buildF1CarMesh(currentCar);
+scene.add(carMesh.root);
+
+const physics = new F1Physics(currentCar, settings);
+const audio = new F1EngineAudio(settings);
+audio.setEngineType(currentCar.engineType);
+
+// Spawn cleanly on nearest road
+const initSpawn = world.getNearestRoadSpawn(0, 0);
+physics.spawn(initSpawn.x, initSpawn.y, initSpawn.z, initSpawn.yaw);
+world.update(physics.x, physics.z);
+
+// Hook shifting events
+physics.onShift = (gear, quality, isUpshift) => {
+  audio.triggerShiftPop(isUpshift);
+  if (quality === 'perfect') showToast(`PERFECT SHIFT · G${gear}`, 'perfect');
+  else if (quality === 'early') showToast(`EARLY SHIFT · G${gear}`, 'early');
+  else if (quality === 'late') showToast(`LATE SHIFT · G${gear}`, 'late');
+  else if (gear === -1) showToast('REVERSE', 'info');
+  else if (gear === 0) showToast('NEUTRAL', 'info');
+};
+
+// ---- Input state ----
+const keys = new Set();
+const touch = { left: false, right: false, gas: false, brake: false, drs: false };
+
+function onKeyDown(e) {
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+    e.preventDefault();
+  }
+  const isRepeat = e.repeat;
+  keys.add(e.code);
+
+  if (!isRepeat) {
+    if (e.code === 'KeyE' || e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyX') {
+      if (started && !paused) physics.shiftUp(keys.has('KeyV') || keys.has('KeyZ'));
+    } else if (e.code === 'KeyQ' || e.code === 'ControlLeft' || e.code === 'ControlRight' || e.code === 'KeyZ') {
+      if (started && !paused) physics.shiftDown(keys.has('KeyV'));
+    } else if (e.code === 'KeyC') {
+      cycleCamera();
+    } else if (e.code === 'KeyR') {
+      resetUpright();
+    } else if (e.code === 'KeyT') {
+      teleportToRoad();
+    } else if (e.code === 'KeyM') {
+      settings.muted = !settings.muted;
+      saveSettings(settings);
+      updateHudStatic();
+      showToast(settings.muted ? 'AUDIO MUTED' : 'AUDIO ON', 'info');
+    } else if (e.code === 'KeyG') {
+      toggleModal('garage-modal');
+    } else if (e.code === 'KeyP' || e.code === 'Escape') {
+      if (!document.getElementById('garage-modal').classList.contains('hidden')) {
+        closeModal('garage-modal');
+      } else if (started) {
+        toggleModal('settings-modal');
+      }
+    }
+  }
+}
+
+function onKeyUp(e) {
+  keys.delete(e.code);
+}
+
+window.addEventListener('keydown', onKeyDown);
+window.addEventListener('keyup', onKeyUp);
+window.addEventListener('resize', applyRendererSettings);
+
+// Touch button bindings
+document.querySelectorAll('[data-touch]').forEach((btn) => {
+  const name = btn.dataset.touch;
+  const down = (e) => {
+    e.preventDefault();
+    audio.init();
+    if (name === 'upshift') physics.shiftUp(true);
+    else if (name === 'downshift') physics.shiftDown(true);
+    else if (name === 'drs') touch.drs = !touch.drs;
+    else touch[name] = true;
+  };
+  const up = (e) => {
+    e.preventDefault();
+    if (name in touch && name !== 'drs') touch[name] = false;
+  };
+  btn.addEventListener('touchstart', down, { passive: false });
+  btn.addEventListener('touchend', up, { passive: false });
+  btn.addEventListener('mousedown', down);
+  btn.addEventListener('mouseup', up);
+  btn.addEventListener('mouseleave', up);
+});
+
+function readInput() {
+  const left = keys.has('KeyA') || keys.has('ArrowLeft') || touch.left;
+  const right = keys.has('KeyD') || keys.has('ArrowRight') || touch.right;
+  const gas = keys.has('KeyW') || keys.has('ArrowUp') || touch.gas;
+  const brake = keys.has('KeyS') || keys.has('ArrowDown') || touch.brake;
+  const drs = keys.has('KeyF') || keys.has('Space') || touch.drs;
+  const clutch = keys.has('KeyV');
+
+  return {
+    steer: (left ? 1 : 0) - (right ? 1 : 0),
+    throttle: gas ? 1 : 0,
+    brake: brake ? 1 : 0,
+    drs,
+    clutch
+  };
+}
+
+// ---- Apply settings ----
+function applyRendererSettings() {
+  const scale = clamp(settings.resolutionScale || 0.9, 0.5, 1.0);
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5) * scale);
+  renderer.setSize(w, h, false);
+  renderer.shadowMap.enabled = !!settings.shadows;
+  camera.aspect = w / h;
+  camera.fov = settings.fov || 68;
+  camera.updateProjectionMatrix();
+}
+
+function applyAtmosphere() {
+  const pal = TIME_PALETTES[settings.timeOfDay] || TIME_PALETTES.golden;
+  const isOvercast = settings.weather === 'overcast' || settings.weather === 'rain';
+  const isFog = settings.weather === 'fog';
+
+  const skyCol = new THREE.Color(pal.sky);
+  if (isOvercast) skyCol.lerp(new THREE.Color('#7a8796'), 0.48);
+  if (isFog) skyCol.lerp(new THREE.Color('#b8c4cf'), 0.55);
+
+  scene.background = skyCol;
+  const fogNear = isFog ? 28 : settings.drawDistance * 70;
+  const fogFar = isFog ? 190 : settings.drawDistance * 165;
+  scene.fog = settings.fog ? new THREE.Fog(isFog ? '#b8c4cf' : pal.fog, fogNear, fogFar) : null;
+
+  sunLight.color.set(pal.sun);
+  sunLight.intensity = isOvercast ? pal.sunInt * 0.55 : pal.sunInt;
+  sunLight.position.set(pal.sunPos[0], pal.sunPos[1], pal.sunPos[2]);
+  hemiLight.color.set(pal.hemiSky);
+  hemiLight.groundColor.set(pal.hemiGnd);
+
+  rainPoints.visible = settings.weather === 'rain' && settings.particles;
+  headLight.intensity = settings.timeOfDay === 'night' ? 3.2 : 0;
+}
+
+function updateHudStatic() {
+  document.getElementById('hud-car-tag').textContent = `${currentCar.shortName} · ${currentCar.engineType}`;
+  document.getElementById('hud-max-rpm').textContent = `${currentCar.maxRpm.toLocaleString()} MAX`;
+  document.getElementById('hud-unit').textContent = settings.units === 'MPH' ? 'MPH' : 'KM/H';
+  document.getElementById('hud-cam-label').textContent = CAMERA_LABELS[settings.cameraMode] || 'CHASE';
+  document.getElementById('btn-hud-mute').textContent = settings.muted ? 'MUTED' : 'SFX';
+  document.getElementById('hud-fps').classList.toggle('hidden', !settings.showFps);
+  document.getElementById('minimap-wrap').classList.toggle('hidden', !settings.showMinimap || settings.minimalHud);
+  document.getElementById('telemetry-panel').classList.toggle('hidden', !settings.showTelemetry || settings.minimalHud);
+  document.getElementById('hud-info-strip').classList.toggle('hidden', settings.minimalHud);
+  document.getElementById('touch-controls').classList.toggle('hidden', !settings.touchControls);
+
+  const transLabel =
+    settings.transmission === 'auto' ? 'AUTO' :
+    settings.transmission === 'manual' ? 'MAN+C' : 'MAN';
+  document.getElementById('badge-trans').textContent = transLabel;
+  document.getElementById('badge-abs').classList.toggle('on', !!settings.abs);
+  document.getElementById('badge-tcs').classList.toggle('on', !!settings.tcs);
+  document.getElementById('badge-esc').classList.toggle('on', !!settings.esc);
+
+  // Start overlay preview
+  document.getElementById('start-car-name').textContent = currentCar.name;
+  document.getElementById('start-car-spec').textContent =
+    `${currentCar.engineLabel} · ${currentCar.maxRpm.toLocaleString()} RPM · ${currentCar.gears.length}-Speed · ${currentCar.year}`;
+}
+
+function selectCar(carId) {
+  currentCar = getCarById(carId);
+  settings.carId = currentCar.id;
+  saveSettings(settings);
+
+  scene.remove(carMesh.root);
+  carMesh = buildF1CarMesh(currentCar);
+  scene.add(carMesh.root);
+
+  physics.setCar(currentCar);
+  audio.setEngineType(currentCar.engineType);
+  updateHudStatic();
+  renderGarage();
+  showToast(`LOADED ${currentCar.name.toUpperCase()}`, 'info');
+}
+
+function cycleCamera() {
+  const idx = CAMERA_MODES.indexOf(settings.cameraMode);
+  settings.cameraMode = CAMERA_MODES[(idx + 1) % CAMERA_MODES.length];
+  saveSettings(settings);
+  updateHudStatic();
+  showToast(CAMERA_LABELS[settings.cameraMode], 'info');
+}
+
+function resetUpright() {
+  const surf = world.getSurfaceInfo(physics.x, physics.z);
+  physics.spawn(physics.x, surf.height + 0.8, physics.z, physics.yaw);
+  showToast('CAR RESET', 'info');
+}
+
+function teleportToRoad() {
+  const sp = world.getNearestRoadSpawn(physics.x, physics.z);
+  physics.spawn(sp.x, sp.y, sp.z, sp.yaw);
+  showToast('TELEPORTED TO ROAD', 'info');
+}
+
+function showToast(text, kind = 'info') {
+  const el = document.getElementById('shift-toast');
+  el.textContent = text;
+  el.className = `shift-toast show ${kind}`;
+  if (toastTimeout) clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => el.classList.remove('show'), 1100);
+}
+
+// ---- Modals ----
+function openModal(id) {
+  document.getElementById(id).classList.remove('hidden');
+  paused = true;
+  if (id === 'garage-modal') renderGarage();
+  if (id === 'settings-modal') renderSettingsTab();
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.add('hidden');
+  const anyOpen =
+    !document.getElementById('garage-modal').classList.contains('hidden') ||
+    !document.getElementById('settings-modal').classList.contains('hidden');
+  paused = anyOpen;
+}
+
+function toggleModal(id) {
+  const el = document.getElementById(id);
+  if (el.classList.contains('hidden')) openModal(id);
+  else closeModal(id);
+}
+
+// ---- Garage UI ----
+function renderGarage() {
+  const grid = document.getElementById('car-grid');
+  grid.innerHTML = F1_CARS.map((c) => {
+    const sel = c.id === currentCar.id ? 'selected' : '';
+    return `
+      <div class="car-card ${sel}" data-car-id="${c.id}">
+        <div class="car-swatch">
+          <span style="background:${c.colors.primary}"></span>
+          <span style="background:${c.colors.secondary}"></span>
+          <span style="background:${c.colors.accent}"></span>
+        </div>
+        <div class="car-card-title">${c.name}</div>
+        <div class="car-card-meta">${c.year} · ${c.engineLabel} · ${c.gears.length}-SPD</div>
+        <div class="car-card-desc">${c.description}</div>
+        <div class="car-stats">
+          <div class="stat-row"><span>SPEED</span><div class="stat-bar"><i style="width:${c.stats.speed}%"></i></div></div>
+          <div class="stat-row"><span>ACCEL</span><div class="stat-bar"><i style="width:${c.stats.accel}%;background:#1fe074"></i></div></div>
+          <div class="stat-row"><span>GRIP</span><div class="stat-bar"><i style="width:${c.stats.grip}%;background:#00d2ff"></i></div></div>
+          <div class="stat-row"><span>SOUND</span><div class="stat-bar"><i style="width:${c.stats.sound}%;background:#ffb020"></i></div></div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  grid.querySelectorAll('.car-card').forEach((card) => {
+    card.addEventListener('click', () => {
+      selectCar(card.dataset.carId);
+      closeModal('garage-modal');
+    });
+  });
+}
+
+// ---- Settings Schema & Dynamic Renderer ----
+const SETTINGS_SCHEMA = {
+  controls: [
+    { key: 'steeringSensitivity', type: 'range', label: 'Steering Sensitivity', desc: 'How sharply the car turns in response to steering input.', min: 0.3, max: 2.5, step: 0.05 },
+    { key: 'steeringReturnSpeed', type: 'range', label: 'Steering Return Speed', desc: 'How quickly the wheel centers after releasing steering.', min: 0.4, max: 2.5, step: 0.05 },
+    { key: 'steeringLinearity', type: 'range', label: 'Steering Linearity Curve', desc: 'Higher values give finer precision near center at high speed.', min: 0.8, max: 2.2, step: 0.05 },
+    { key: 'steeringDeadzone', type: 'range', label: 'Steering Deadzone', desc: 'Ignore tiny inputs near center.', min: 0, max: 0.15, step: 0.01 },
+    { key: 'throttleSensitivity', type: 'range', label: 'Throttle Sensitivity', desc: 'Scale accelerator responsiveness.', min: 0.5, max: 1.8, step: 0.05 },
+    { key: 'brakeSensitivity', type: 'range', label: 'Brake Sensitivity', desc: 'Scale braking force responsiveness.', min: 0.5, max: 1.8, step: 0.05 },
+    { key: 'touchControls', type: 'toggle', label: 'On-Screen Touch Controls', desc: 'Show touch steering, pedals & shift buttons.' }
+  ],
+  transmission: [
+    {
+      key: 'transmission', type: 'select', label: 'Transmission Mode', desc: 'Choose full manual shifting, auto-clutch manual, or automatic.',
+      options: [
+        ['manual_autoclutch', 'Manual (Paddle Shift + Auto-Clutch)'],
+        ['manual', 'Full Manual (Hold V for Clutch)'],
+        ['auto', 'Automatic']
+      ]
+    },
+    { key: 'autoBlip', type: 'toggle', label: 'Auto-Blip Downshifts', desc: 'Automatically rev-match and pop exhaust on downshifts.' },
+    { key: 'revLimiter', type: 'toggle', label: 'Rev Limiter Protection', desc: 'Bounces RPM at redline instead of over-revving.' },
+    { key: 'abs', type: 'toggle', label: 'ABS (Anti-Lock Brakes)', desc: 'Prevents brake lockup on hard stops.' },
+    { key: 'tcs', type: 'toggle', label: 'TCS (Traction Control)', desc: 'Reduces wheelspin in low gears and off-road.' },
+    { key: 'esc', type: 'toggle', label: 'ESC (Stability Control)', desc: 'Keeps the rear end planted through high-speed sweepers.' },
+    { key: 'driftAssist', type: 'toggle', label: 'Playful Slip / Drift Mode', desc: 'Loosens rear lateral grip for dramatic slides.' },
+    { key: 'downforceScale', type: 'range', label: 'Aero Downforce Multiplier', desc: 'Adjust cornering grip generated at speed.', min: 0.5, max: 1.6, step: 0.05 }
+  ],
+  graphics: [
+    {
+      key: 'qualityPreset', type: 'select', label: 'Low-End Quality Preset', desc: 'Quickly optimize resolution, draw distance, and foliage.',
+      options: [['ultra_low', 'Ultra Low (Max FPS)'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']],
+      onChange: (val) => applyQualityPreset(settings, val)
+    },
+    { key: 'resolutionScale', type: 'range', label: 'Resolution Scale', desc: 'Lower this (e.g. 0.55) for huge FPS boosts on weak GPUs.', min: 0.5, max: 1.0, step: 0.05 },
+    { key: 'drawDistance', type: 'range', label: 'World Draw Distance', desc: 'Chunk radius loaded around the car.', min: 2, max: 5, step: 1 },
+    { key: 'foliageDensity', type: 'range', label: 'Tree & Rock Density', desc: 'Set to 0 for bare ultra-fast terrain.', min: 0, max: 1.0, step: 0.05 },
+    { key: 'shadows', type: 'toggle', label: 'Real-Time Shadows', desc: 'Turn off for smoother performance on low-end devices.' },
+    { key: 'fog', type: 'toggle', label: 'Atmospheric Distance Fog', desc: 'Smoothly blends horizon and enhances depth.' },
+    { key: 'particles', type: 'toggle', label: 'Rain & Exhaust Effects', desc: 'Toggle weather particles.' },
+    {
+      key: 'fpsCap', type: 'select', label: 'FPS Cap', desc: 'Limit frame rate to reduce heat & battery drain.',
+      options: [['0', 'Unlimited'], ['30', '30 FPS'], ['60', '60 FPS'], ['120', '120 FPS']]
+    },
+    { key: 'showFps', type: 'toggle', label: 'Show FPS Counter', desc: 'Display live performance readout.' }
+  ],
+  camera: [
+    {
+      key: 'cameraMode', type: 'select', label: 'Camera View', desc: 'Cycle anytime with C.',
+      options: [['chase', 'Chase Cam'], ['low_chase', 'Low Chase'], ['tcam', 'F1 T-Cam (Broadcast)'], ['cockpit', 'Cockpit'], ['hood', 'Nose Cam']]
+    },
+    { key: 'fov', type: 'range', label: 'Field of View (FOV)', desc: 'Wider FOV increases sensation of speed.', min: 55, max: 100, step: 1 },
+    { key: 'dynamicFov', type: 'toggle', label: 'Speed-Based Dynamic FOV', desc: 'Subtly widens FOV as you accelerate past 200 km/h.' },
+    { key: 'cameraShake', type: 'range', label: 'Camera Shake', desc: 'Vibration off-road and over curbs.', min: 0, max: 1.0, step: 0.05 },
+    { key: 'units', type: 'select', label: 'Speed Units', desc: 'Metric or imperial speedometer.', options: [['KMH', 'KM/H'], ['MPH', 'MPH']] },
+    { key: 'showMinimap', type: 'toggle', label: 'Show Minimap', desc: 'Shows nearby roads and heading.' },
+    { key: 'showTelemetry', type: 'toggle', label: 'Show Pedal Telemetry', desc: 'Shows throttle, brake, clutch, steering & assists.' },
+    { key: 'minimalHud', type: 'toggle', label: 'Minimal Slow-Roads HUD', desc: 'Hide extra panels for clean cruising.' }
+  ],
+  audio: [
+    { key: 'muted', type: 'toggle', label: 'Mute All Audio', desc: 'Toggle anytime with M.' },
+    { key: 'masterVolume', type: 'range', label: 'Master Volume', desc: 'Overall output level.', min: 0, max: 1.0, step: 0.05 },
+    { key: 'engineVolume', type: 'range', label: 'F1 Engine Volume', desc: 'V10 / V8 / V6 firing-order scream.', min: 0, max: 1.2, step: 0.05 },
+    { key: 'turboVolume', type: 'range', label: 'Turbo / Shift Pops', desc: 'Hybrid turbo whine, MGU-K & exhaust crackle.', min: 0, max: 1.2, step: 0.05 },
+    { key: 'tireVolume', type: 'range', label: 'Tire Screech & Gravel', desc: 'Slip angle screech and off-road rumble.', min: 0, max: 1.2, step: 0.05 },
+    { key: 'windVolume', type: 'range', label: 'Wind Rush', desc: 'High-speed aerodynamic air noise.', min: 0, max: 1.2, step: 0.05 }
+  ],
+  world: [
+    {
+      key: 'biome', type: 'select', label: 'Open-World Biome', desc: 'Explore all mixed biomes or lock to your favorite.',
+      options: [['mixed', 'All Biomes (Seamless Open World)'], ['alpine', 'Alpine Mountains'], ['coastal', 'Coastal Plains'], ['desert', 'Desert Dunes'], ['sakura', 'Sakura Hills']],
+      rebuildWorld: true
+    },
+    {
+      key: 'timeOfDay', type: 'select', label: 'Time of Day', desc: 'Change sun angle and sky mood.',
+      options: [['dawn', 'Dawn'], ['morning', 'Morning'], ['noon', 'Noon'], ['golden', 'Golden Hour'], ['sunset', 'Sunset'], ['night', 'Night (Headlights On)']]
+    },
+    {
+      key: 'weather', type: 'select', label: 'Weather', desc: 'Adjust visibility and rain.',
+      options: [['clear', 'Clear Sky'], ['overcast', 'Overcast'], ['rain', 'Rain'], ['fog', 'Thick Fog']]
+    },
+    { key: 'seed', type: 'text', label: 'World Seed', desc: 'Enter any text to generate a new infinite open world.', rebuildWorld: true }
+  ]
+};
+
+function renderSettingsTab() {
+  const body = document.getElementById('settings-body');
+  const items = SETTINGS_SCHEMA[activeSettingsTab] || [];
+
+  body.innerHTML = items.map((item) => {
+    const val = settings[item.key];
+    let ctrl = '';
+    if (item.type === 'range') {
+      ctrl = `
+        <input type="range" data-key="${item.key}" min="${item.min}" max="${item.max}" step="${item.step}" value="${val}" />
+        <span class="setting-val" id="val-${item.key}">${Number(val).toFixed(item.step < 0.1 ? 2 : 0)}</span>
+      `;
+    } else if (item.type === 'toggle') {
+      ctrl = `
+        <label class="toggle">
+          <input type="checkbox" data-key="${item.key}" ${val ? 'checked' : ''} />
+          <span></span>
+        </label>
+      `;
+    } else if (item.type === 'select') {
+      const opts = item.options.map(([ov, ol]) => `<option value="${ov}" ${String(val) === String(ov) ? 'selected' : ''}>${ol}</option>`).join('');
+      ctrl = `<select data-key="${item.key}">${opts}</select>`;
+    } else if (item.type === 'text') {
+      ctrl = `<input type="text" data-key="${item.key}" value="${val}" style="width:140px" />`;
+    }
+
+    return `
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-label">${item.label}</div>
+          <div class="setting-desc">${item.desc}</div>
+        </div>
+        <div class="setting-ctrl">${ctrl}</div>
+      </div>
+    `;
+  }).join('');
+
+  body.querySelectorAll('[data-key]').forEach((el) => {
+    const key = el.dataset.key;
+    const item = items.find((i) => i.key === key);
+
+    const handle = () => {
+      let nextVal = el.type === 'checkbox' ? el.checked : el.type === 'range' ? parseFloat(el.value) : el.value;
+      if (key === 'fpsCap') nextVal = parseInt(el.value, 10) || 0;
+      settings[key] = nextVal;
+      if (item.onChange) {
+        item.onChange(nextVal);
+        renderSettingsTab();
+      }
+      if (el.type === 'range') {
+        const span = document.getElementById(`val-${key}`);
+        if (span) span.textContent = Number(nextVal).toFixed(item.step < 0.1 ? 2 : 0);
+      }
+      saveSettings(settings);
+      applyRendererSettings();
+      applyAtmosphere();
+      updateHudStatic();
+
+      if (key === 'drawDistance' || key === 'foliageDensity' || key === 'qualityPreset' || item.rebuildWorld) {
+        if (key === 'seed') world.setSeed(nextVal);
+        else world.clearChunks();
+        world.update(physics.x, physics.z);
+        if (key === 'seed') teleportToRoad();
+      }
+    };
+
+    el.addEventListener(el.type === 'text' ? 'change' : 'input', handle);
+    if (el.tagName === 'SELECT' || el.type === 'checkbox') el.addEventListener('change', handle);
+  });
+}
+
+// ---- Wire up buttons ----
+document.getElementById('btn-play').addEventListener('click', () => {
+  audio.init();
+  started = true;
+  document.getElementById('start-overlay').classList.add('hidden');
+  document.getElementById('hud').classList.remove('hidden');
+  applyRendererSettings();
+  applyAtmosphere();
+  updateHudStatic();
+});
+
+document.getElementById('btn-start-garage').addEventListener('click', () => {
+  audio.init();
+  openModal('garage-modal');
+});
+
+document.getElementById('btn-start-settings').addEventListener('click', () => {
+  audio.init();
+  openModal('settings-modal');
+});
+
+document.getElementById('btn-hud-garage').addEventListener('click', () => openModal('garage-modal'));
+document.getElementById('btn-hud-settings').addEventListener('click', () => openModal('settings-modal'));
+document.getElementById('btn-hud-road').addEventListener('click', teleportToRoad);
+document.getElementById('btn-hud-reset').addEventListener('click', resetUpright);
+document.getElementById('btn-hud-cam').addEventListener('click', cycleCamera);
+document.getElementById('btn-hud-mute').addEventListener('click', () => {
+  settings.muted = !settings.muted;
+  saveSettings(settings);
+  updateHudStatic();
+});
+
+document.querySelectorAll('[data-close]').forEach((btn) => {
+  btn.addEventListener('click', () => closeModal(btn.dataset.close));
+});
+
+document.querySelectorAll('#settings-tabs .tab').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('#settings-tabs .tab').forEach((t) => t.classList.remove('active'));
+    tab.classList.add('active');
+    activeSettingsTab = tab.dataset.tab;
+    renderSettingsTab();
+  });
+});
+
+document.getElementById('btn-reset-settings').addEventListener('click', () => {
+  Object.assign(settings, DEFAULT_SETTINGS);
+  saveSettings(settings);
+  applyRendererSettings();
+  applyAtmosphere();
+  updateHudStatic();
+  world.setSeed(settings.seed);
+  world.update(physics.x, physics.z);
+  renderSettingsTab();
+  showToast('DEFAULTS RESTORED', 'info');
+});
+
+document.querySelectorAll('[data-quick-preset]').forEach((chip) => {
+  chip.addEventListener('click', () => {
+    document.querySelectorAll('[data-quick-preset]').forEach((c) => c.classList.remove('active'));
+    chip.classList.add('active');
+    applyQualityPreset(settings, chip.dataset.quickPreset);
+    saveSettings(settings);
+    applyRendererSettings();
+    world.clearChunks();
+    world.update(physics.x, physics.z);
+  });
+});
+
+// ---- Camera controller ----
+const camPos = new THREE.Vector3();
+const camTarget = new THREE.Vector3();
+const desiredCamPos = new THREE.Vector3();
+
+function updateCamera(dt) {
+  const sinY = Math.sin(physics.yaw);
+  const cosY = Math.cos(physics.yaw);
+  const mode = settings.cameraMode || 'chase';
+
+  const speedKmh = physics.speedMs * 3.6;
+  const targetFov = settings.fov + (settings.dynamicFov ? clamp((speedKmh - 100) * 0.06, 0, 14) : 0);
+  if (Math.abs(camera.fov - targetFov) > 0.05) {
+    camera.fov = lerp(camera.fov, targetFov, dt * 6);
+    camera.updateProjectionMatrix();
+  }
+
+  let back = 7.4;
+  let height = 2.65;
+  let lookAhead = 6.0;
+  let lookHeight = 1.0;
+
+  if (mode === 'low_chase') {
+    back = 6.2; height = 1.55; lookAhead = 8.0; lookHeight = 0.8;
+  } else if (mode === 'tcam') {
+    back = 0.35; height = 1.38; lookAhead = 14.0; lookHeight = 0.9;
+  } else if (mode === 'cockpit') {
+    back = -0.02; height = 0.92; lookAhead = 16.0; lookHeight = 0.72;
+  } else if (mode === 'hood') {
+    back = -1.65; height = 0.72; lookAhead = 18.0; lookHeight = 0.55;
+  }
+
+  // Slight camera shake off-road or high speed
+  const shakeAmt =
+    (settings.cameraShake ?? 0.45) *
+    ((physics.surface !== 'asphalt' ? 0.09 : 0.014) * clamp(physics.speedMs / 35, 0, 1.5));
+  const sx = (Math.random() - 0.5) * shakeAmt;
+  const sy = (Math.random() - 0.5) * shakeAmt;
+
+  desiredCamPos.set(
+    physics.x - sinY * back + sx,
+    physics.y + height + sy,
+    physics.z - cosY * back
+  );
+
+  // Prevent camera going underground
+  const camGround = world.getHeight(desiredCamPos.x, desiredCamPos.z);
+  if (desiredCamPos.y < camGround + 0.55) desiredCamPos.y = camGround + 0.55;
+
+  if (mode === 'chase' || mode === 'low_chase') {
+    camPos.lerp(desiredCamPos, clamp(dt * 11, 0, 1));
+  } else {
+    camPos.copy(desiredCamPos);
+  }
+
+  camTarget.set(
+    physics.x + sinY * lookAhead,
+    physics.y + lookHeight,
+    physics.z + cosY * lookAhead
+  );
+
+  camera.position.copy(camPos);
+  camera.lookAt(camTarget);
+
+  // Update night headlight beam
+  if (headLight.intensity > 0) {
+    headLight.position.set(physics.x + sinY * 2.2, physics.y + 0.85, physics.z + cosY * 2.2);
+    headLight.target.position.set(physics.x + sinY * 32, physics.y - 0.6, physics.z + cosY * 32);
+  }
+}
+
+// ---- Minimap renderer ----
+const minimapCanvas = document.getElementById('minimap');
+const mctx = minimapCanvas.getContext('2d');
+let minimapTick = 0;
+
+function drawMinimap() {
+  if (!settings.showMinimap || settings.minimalHud) return;
+  minimapTick++;
+  if (minimapTick % 3 !== 0) return;
+
+  const w = minimapCanvas.width;
+  const h = minimapCanvas.height;
+  const scale = 2.6; // meters per pixel
+
+  mctx.clearRect(0, 0, w, h);
+  mctx.fillStyle = 'rgba(14, 24, 34, 0.85)';
+  mctx.fillRect(0, 0, w, h);
+
+  // Draw nearby road network by sampling a lightweight grid
+  const step = 6;
+  mctx.fillStyle = '#5c6678';
+  for (let py = 0; py < h; py += step) {
+    for (let px = 0; px < w; px += step) {
+      const wx = physics.x + (px - w / 2) * scale;
+      const wz = physics.z + (py - h / 2) * scale;
+      const r = world.getRoadData(wx, wz);
+      if (r.dist < 11) {
+        mctx.fillStyle = '#cbd5e1';
+        mctx.fillRect(px, py, step, step);
+      }
+    }
+  }
+
+  // Player arrow at center
+  mctx.save();
+  mctx.translate(w / 2, h / 2);
+  mctx.rotate(-physics.yaw + Math.PI);
+  mctx.fillStyle = '#ff2e4c';
+  mctx.beginPath();
+  mctx.moveTo(0, -7);
+  mctx.lineTo(5, 6);
+  mctx.lineTo(0, 3);
+  mctx.lineTo(-5, 6);
+  mctx.closePath();
+  mctx.fill();
+  mctx.restore();
+
+  document.getElementById('hud-coords').textContent = `${Math.round(physics.x)}, ${Math.round(physics.z)}`;
+}
+
+// ---- HUD updater ----
+const shiftLights = Array.from(document.querySelectorAll('#shift-lights .sl'));
+
+function updateHud(input) {
+  const speedConv = settings.units === 'MPH' ? 2.23694 : 3.6;
+  const dispSpeed = Math.round(Math.abs(physics.forwardSpeed) * speedConv);
+
+  document.getElementById('hud-speed').textContent = dispSpeed;
+  document.getElementById('hud-gear').textContent =
+    physics.gear === -1 ? 'R' : physics.gear === 0 ? 'N' : physics.gear;
+
+  const rpmPct = clamp((physics.rpm / currentCar.maxRpm) * 100, 0, 100);
+  document.getElementById('hud-rpm-fill').style.width = `${rpmPct}%`;
+  document.getElementById('hud-rpm-text').textContent = `${Math.round(physics.rpm).toLocaleString()} RPM`;
+
+  // Shift lights (lit between 62% and 98% RPM)
+  const litRatio = clamp((physics.rpm / currentCar.maxRpm - 0.62) / 0.34, 0, 1);
+  const litCount = Math.round(litRatio * shiftLights.length);
+  const blink = physics.rpm > currentCar.maxRpm * 0.96 && (performance.now() % 120) < 60;
+  shiftLights.forEach((sl, i) => {
+    sl.classList.toggle('lit', blink ? true : i < litCount);
+  });
+
+  // Badges & bars
+  document.getElementById('badge-drs').classList.toggle('drs-on', physics.drsActive);
+  document.getElementById('bar-throttle').style.height = `${Math.round(input.throttle * 100)}%`;
+  document.getElementById('bar-brake').style.height = `${Math.round(input.brake * 100)}%`;
+  document.getElementById('bar-clutch').style.height = `${Math.round(physics.clutch * 100)}%`;
+  document.getElementById('bar-steer').style.left = `${50 - clamp(physics.steerAngle, -1, 1) * 44}%`;
+
+  document.getElementById('hud-surface-tag').textContent = physics.surface.toUpperCase();
+  document.getElementById('hud-biome-tag').textContent = world.getBiomeAt(physics.x, physics.z).toUpperCase();
+  document.getElementById('hud-fps').textContent = `${displayedFps} FPS`;
+
+  // Subtle high-speed edge vignette
+  const lines = document.getElementById('speed-lines');
+  lines.style.opacity = clamp((physics.speedMs - 55) / 45, 0, 0.75).toFixed(2);
+}
+
+// ---- Sync 3D F1 car mesh with physics ----
+function updateCarVisuals(dt, input) {
+  carMesh.root.position.set(physics.x, physics.y, physics.z);
+  carMesh.root.rotation.set(0, physics.yaw, 0);
+  carMesh.body.rotation.x = -physics.pitch + physics.bodyPitch;
+  carMesh.body.rotation.z = physics.roll + physics.bodyRoll;
+
+  // Spinning wheels
+  for (const w of carMesh.wheels) {
+    w.spinGroup.rotation.x = physics.wheelSpinAngle;
+  }
+  // Front steering pivots
+  for (const p of carMesh.steerPivots) {
+    p.rotation.y = clamp(physics.steerAngle, -1, 1) * 0.42;
+  }
+  // DRS flap animation
+  const drsTarget = physics.drsActive ? -0.78 : 0;
+  carMesh.drsPivot.rotation.x = lerp(carMesh.drsPivot.rotation.x, drsTarget, dt * 14);
+
+  // Exhaust pop flame on gear shift
+  const flameAlpha = physics.exhaustPop > 0.1 ? physics.exhaustPop : 0;
+  carMesh.exhaustGlowMat.opacity = flameAlpha;
+  carMesh.exhaustFlame.scale.set(1, 0.7 + flameAlpha * 0.9, 1);
+
+  // Glowing carbon brake discs under hard braking
+  const discHeat = clamp(input.brake * (physics.speedMs / 35), 0, 0.9);
+  for (const m of carMesh.brakeDiscMats) m.opacity = discHeat;
+
+  // Blinking FIA rain light in rain/night/braking
+  const blinkOn =
+    input.brake > 0.1 ||
+    ((settings.weather === 'rain' || settings.timeOfDay === 'night') && (performance.now() % 380) < 190);
+  carMesh.rainLightMat.color.set(blinkOn ? '#ff2438' : '#3a0a10');
+
+  // Rain update around player
+  if (rainPoints.visible) {
+    rainPoints.position.set(physics.x, physics.y, physics.z);
+    const arr = rainPoints.geometry.attributes.position.array;
+    for (let i = 0; i < RAIN_COUNT; i++) {
+      arr[i * 3 + 1] -= 42 * dt;
+      if (arr[i * 3 + 1] < -2) arr[i * 3 + 1] = 44;
+    }
+    rainPoints.geometry.attributes.position.needsUpdate = true;
+  }
+}
+
+// ---- Main Loop ----
+function loop(now) {
+  requestAnimationFrame(loop);
+
+  // Optional FPS cap for low-end devices / battery saving
+  if (settings.fpsCap > 0) {
+    const minInterval = 1000 / settings.fpsCap;
+    if (now - frameLimiterLast < minInterval - 1) return;
+    frameLimiterLast = now;
+  }
+
+  const dt = Math.min((now - lastFrameTime) / 1000, 0.05);
+  lastFrameTime = now;
+
+  // FPS meter
+  fpsAcc += dt;
+  fpsFrames++;
+  if (fpsAcc >= 0.4) {
+    displayedFps = Math.round(fpsFrames / fpsAcc);
+    fpsAcc = 0;
+    fpsFrames = 0;
+  }
+
+  const input = readInput();
+
+  if (started && !paused) {
+    physics.step(dt, input, world);
+    world.update(physics.x, physics.z);
+    updateCarVisuals(dt, input);
+    updateCamera(dt);
+    drawMinimap();
+    updateHud(input);
+    audio.update(physics, input.throttle, true);
+  } else {
+    // Gentle scenic orbit on start screen
+    const angle = now * 0.00018;
+    updateCarVisuals(dt, { brake: 0 });
+    camera.position.set(
+      physics.x + Math.sin(physics.yaw + angle) * 9.5,
+      physics.y + 3.2,
+      physics.z + Math.cos(physics.yaw + angle) * 9.5
+    );
+    camera.lookAt(physics.x, physics.y + 0.85, physics.z);
+    audio.update(physics, 0, false);
+  }
+
+  renderer.render(scene, camera);
+}
+
+// Initialize visuals immediately
+applyRendererSettings();
+applyAtmosphere();
+updateHudStatic();
+requestAnimationFrame(loop);
