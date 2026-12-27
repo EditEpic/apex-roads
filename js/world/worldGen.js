@@ -336,6 +336,59 @@ export class OpenWorldGenerator {
     pyrBeam.position.set(520, 148, 1080);
     lm.add(pyrBeam);
 
+    // 3b. Santa Maria Pier boardwalk booths & warm lights
+    const boothColors = ['#e63946', '#457b9d', '#f4a261', '#2a9d8f'];
+    for (let i = 0; i < 6; i++) {
+      const bx = -430 - i * 18;
+      const booth = new THREE.Mesh(
+        new THREE.BoxGeometry(9, 5.2, 6),
+        new THREE.MeshLambertMaterial({ color: boothColors[i % boothColors.length] })
+      );
+      booth.position.set(bx, 6.1, i % 2 === 0 ? -7 : 7);
+      lm.add(booth);
+    }
+
+    // 4b. Red radio tower & summit deck on top of Mount Chiliad
+    const chiliadTop = new THREE.Mesh(
+      new THREE.BoxGeometry(18, 1.5, 18),
+      new THREE.MeshLambertMaterial({ color: '#7a5a3a' })
+    );
+    chiliadTop.position.set(-1050, 126, -380);
+    lm.add(chiliadTop);
+    const radioMast = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 1.2, 42, 6),
+      new THREE.MeshLambertMaterial({ color: '#d4332a' })
+    );
+    radioMast.position.set(-1050, 147, -380);
+    lm.add(radioMast);
+
+    // 7b. Las Venturas Strip glowing neon billboards & Egyptian Obelisk
+    const neonColors = ['#ff2e88', '#00e5ff', '#ffdf38', '#22f078'];
+    for (let i = 0; i < 8; i++) {
+      const nx = 320 + (i % 2 === 0 ? -34 : 34);
+      const nz = 760 + i * 68;
+      const sign = new THREE.Mesh(
+        new THREE.BoxGeometry(3, 18, 22),
+        new THREE.MeshBasicMaterial({ color: neonColors[i % neonColors.length] })
+      );
+      sign.position.set(nx, 16, nz);
+      lm.add(sign);
+    }
+    const obelisk = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.5, 4.5, 48, 4),
+      new THREE.MeshLambertMaterial({ color: '#e0c692' })
+    );
+    obelisk.position.set(520, 26, 980);
+    lm.add(obelisk);
+
+    // 1b. Red aviation warning beacon on top of Maze Bank Tower
+    const beacon = new THREE.Mesh(
+      new THREE.SphereGeometry(2.2, 8, 8),
+      new THREE.MeshBasicMaterial({ color: '#ff2222' })
+    );
+    beacon.position.set(-48, 190, 48);
+    lm.add(beacon);
+
     this.group.add(lm);
   }
 
@@ -755,10 +808,18 @@ export class OpenWorldGenerator {
         bldg.receiveShadow = true;
         props.add(bldg);
 
-        // Rooftop AC penthouse unit
+        // Rooftop AC penthouse unit + aviation beacon on tallest towers
         const roof = new THREE.Mesh(new THREE.BoxGeometry(w * 0.45, 3.2, d * 0.45), this.sidewalkMaterial);
         roof.position.set(bx, 1.8 + h + 1.6, bz);
         props.add(roof);
+        if (h > 80) {
+          const light = new THREE.Mesh(
+            new THREE.SphereGeometry(0.9, 6, 6),
+            new THREE.MeshBasicMaterial({ color: '#ff2b2b' })
+          );
+          light.position.set(bx, 1.8 + h + 4.2, bz);
+          props.add(light);
+        }
       }
 
       // Boulevard palm trees along downtown corners
