@@ -75,7 +75,8 @@ export class OpenWorldGenerator {
 
     this.terrainMaterial = new THREE.MeshLambertMaterial({
       vertexColors: true,
-      flatShading: true
+      flatShading: false,
+      map: this.createTerrainDetailTexture()
     });
 
     // Crisp shared procedural road texture (tiny 256x256, zero external assets, fast on low-end GPUs)
@@ -86,6 +87,28 @@ export class OpenWorldGenerator {
     this.buildWaterPlane();
   }
 
+  createTerrainDetailTexture() {
+    const cvs = document.createElement('canvas');
+    cvs.width = 256;
+    cvs.height = 256;
+    const ctx = cvs.getContext('2d');
+    // Neutral light base so vertex colors shine cleanly through
+    ctx.fillStyle = '#ecece6';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 3200; i++) {
+      const gx = (i * 59 + Math.floor(i / 7) * 13) % 256;
+      const gy = (i * 97 + Math.floor(i / 5) * 23) % 256;
+      const s = 1 + (i % 3);
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(0,0,0,0.065)' : 'rgba(255,255,240,0.08)';
+      ctx.fillRect(gx, gy, s, s);
+    }
+    const tex = new THREE.CanvasTexture(cvs);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(8, 8);
+    return tex;
+  }
+
   createRoadMaterial() {
     const cvs = document.createElement('canvas');
     cvs.width = 256;
@@ -93,14 +116,21 @@ export class OpenWorldGenerator {
     const ctx = cvs.getContext('2d');
 
     // Asphalt base
-    ctx.fillStyle = '#2d3138';
+    ctx.fillStyle = '#2c3037';
     ctx.fillRect(0, 0, 256, 256);
 
+    // Subtle dark rubber tire wear tracks in left & right lanes
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+    ctx.fillRect(46, 0, 22, 256);
+    ctx.fillRect(82, 0, 22, 256);
+    ctx.fillRect(152, 0, 22, 256);
+    ctx.fillRect(188, 0, 22, 256);
+
     // Subtle aggregate grain
-    for (let i = 0; i < 1600; i++) {
+    for (let i = 0; i < 2000; i++) {
       const gx = (i * 73) % 256;
       const gy = (i * 137 + Math.floor(i / 4)) % 256;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.06)';
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.075)';
       ctx.fillRect(gx, gy, 2, 2);
     }
 
@@ -482,6 +512,8 @@ export class OpenWorldGenerator {
       if (pts.length >= 2) {
         nsLines.push(cellX);
         rGroup.add(this.buildRibbonMesh(pts, true, uvScale));
+        // Highway lamp posts every ~48m along N-S road for huge sense of speed!
+        this.addRoadLamps(rGroup, pts, true);
       }
     }
 
@@ -503,6 +535,7 @@ export class OpenWorldGenerator {
       if (pts.length >= 2) {
         ewLines.push(cellZ);
         rGroup.add(this.buildRibbonMesh(pts, false, uvScale));
+        this.addRoadLamps(rGroup, pts, false);
       }
     }
 
@@ -584,6 +617,48 @@ export class OpenWorldGenerator {
     return mesh;
   }
 
+  addRoadLamps(rGroup, pts, isNS) {
+    if ((this.settings.foliageDensity ?? 0.7) < 0.25) return;
+    if (!this.lampPoleMat) {
+      this.lampPoleMat = new THREE.MeshLambertMaterial({ color: '#58606b' });
+      this.lampBulbMat = new THREE.MeshBasicMaterial({ color: '#ffe5a3' });
+      this.lampPoleGeo = new THREE.BoxGeometry(0.18, 6.8, 0.18);
+      this.lampArmGeo = new THREE.BoxGeometry(1.9, 0.14, 0.16);
+      this.lampBulbGeo = new THREE.BoxGeometry(0.65, 0.14, 0.28);
+    }
+
+    const step = 6; // every ~48m along road
+    for (let i = 2; i < pts.length - 1; i += step) {
+      const p = pts[i];
+      const side = (Math.floor((isNS ? p.z : p.x) / 48) % 2 === 0) ? 1 : -1;
+      const offset = ROAD_HALF_WIDTH + 1.5;
+      const lx = isNS ? p.x + side * offset : p.x;
+      const lz = isNS ? p.z : p.z + side * offset;
+
+      const pole = new THREE.Mesh(this.lampPoleGeo, this.lampPoleMat);
+      pole.position.set(lx, p.y + 3.2, lz);
+      rGroup.add(pole);
+
+      const arm = new THREE.Mesh(this.lampArmGeo, this.lampPoleMat);
+      arm.position.set(
+        isNS ? lx - side * 0.85 : lx,
+        p.y + 6.55,
+        isNS ? lz : lz - side * 0.85
+      );
+      if (!isNS) arm.rotation.y = Math.PI / 2;
+      rGroup.add(arm);
+
+      const bulb = new THREE.Mesh(this.lampBulbGeo, this.lampBulbMat);
+      bulb.position.set(
+        isNS ? lx - side * 1.45 : lx,
+        p.y + 6.45,
+        isNS ? lz : lz - side * 1.45
+      );
+      if (!isNS) bulb.rotation.y = Math.PI / 2;
+      rGroup.add(bulb);
+    }
+  }
+
   createChunkProps(cx, cz, startX, startZ) {
     const propsGroup = new THREE.Group();
     const density = clamp(this.settings.foliageDensity ?? 0.7, 0, 1);
@@ -634,7 +709,7 @@ export class OpenWorldGenerator {
     }
 
     if (treeMatrices.length > 0) {
-      const trunkGeo = new THREE.CylinderGeometry(0.28, 0.42, 3.0, 5);
+      const trunkGeo = new THREE.CylinderGeometry(0.28, 0.45, 3.2, 6);
       const trunkMat = new THREE.MeshLambertMaterial({ color: pal.treeTrunk });
       const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeMatrices.length);
       treeMatrices.forEach((m, i) => trunkInst.setMatrixAt(i, m));
@@ -643,14 +718,36 @@ export class OpenWorldGenerator {
 
       const crownGeo =
         biome === 'sakura'
-          ? new THREE.DodecahedronGeometry(2.5, 0)
-          : new THREE.ConeGeometry(2.2, 5.2, 6);
-      const crownMat = new THREE.MeshLambertMaterial({ color: pal.treePrimary, flatShading: true });
+          ? new THREE.DodecahedronGeometry(2.7, 0)
+          : new THREE.ConeGeometry(2.35, 5.4, 7);
+      const crownMat = new THREE.MeshLambertMaterial({ color: pal.treePrimary });
       const crownInst = new THREE.InstancedMesh(crownGeo, crownMat, crownMatrices.length);
       crownMatrices.forEach((m, i) => crownInst.setMatrixAt(i, m));
       crownInst.instanceMatrix.needsUpdate = true;
       crownInst.castShadow = this.settings.shadows;
       propsGroup.add(crownInst);
+
+      // Second fuller upper tier for richer GTA-SA style silhouettes
+      const topMatrices = crownMatrices.map((m) => {
+        const tm = m.clone();
+        const pos = new THREE.Vector3();
+        const quat = new THREE.Quaternion();
+        const scl = new THREE.Vector3();
+        tm.decompose(pos, quat, scl);
+        pos.y += 2.2 * scl.y;
+        scl.multiplyScalar(0.72);
+        tm.compose(pos, quat, scl);
+        return tm;
+      });
+      const topGeo =
+        biome === 'sakura'
+          ? new THREE.DodecahedronGeometry(2.3, 0)
+          : new THREE.ConeGeometry(2.0, 4.4, 7);
+      const topMat = new THREE.MeshLambertMaterial({ color: pal.treeSecondary });
+      const topInst = new THREE.InstancedMesh(topGeo, topMat, topMatrices.length);
+      topMatrices.forEach((m, i) => topInst.setMatrixAt(i, m));
+      topInst.instanceMatrix.needsUpdate = true;
+      propsGroup.add(topInst);
     }
 
     if (rockMatrices.length > 0) {
