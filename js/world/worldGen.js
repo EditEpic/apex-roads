@@ -415,14 +415,15 @@ export class OpenWorldGenerator {
   }
 
   getBiomeAt(x, z) {
-    // Full San Andreas-inspired 3-city state layout!
-    if (z > 650 && x < -450) return 'san_fierro';
-    if (z > 650 && x >= -450) return 'venturas';
-    if (x < -640 && z <= 650 && z > -750) return 'chiliad';
-    if (x < -340 && x >= -640 && z <= 650) return 'beach';
-    if (z > 280 && z <= 650) return 'vinewood';
+    // Full 1:2 scale San Andreas-inspired island layout (approx -1600..1600m)
+    if (Math.abs(x) > 1550 || Math.abs(z) > 1550) return 'ocean';
+    if (z > 620 && x < -260) return 'san_fierro';
+    if (z > 620 && x >= -260) return 'venturas';
+    if (x < -640 && z <= 620 && z > -760) return 'chiliad';
+    if (x < -340 && x >= -640 && z <= 620 && z > -560) return 'beach';
+    if (z > 280 && z <= 620) return 'vinewood';
     if (z < -280 && x >= -640) return 'airport';
-    if (x > 260 && z <= 650) return 'grove';
+    if (x > 260 && z <= 620) return 'grove';
     return 'downtown';
   }
 
@@ -463,29 +464,35 @@ export class OpenWorldGenerator {
 
   getBaseHeight(x, z) {
     const biome = this.getBiomeAt(x, z);
-    // Las Venturas / Bone County desert
+    // Outer Pacific Ocean surrounding the entire island on all 4 sides
+    const edgeDist = Math.max(Math.abs(x), Math.abs(z));
+    if (edgeDist > 1420) {
+      const drop = smoothstep(1420, 1580, edgeDist);
+      return lerp(2.0, -8.0, drop);
+    }
+    // Las Venturas / Bone County desert (Northeast)
     if (biome === 'venturas') {
-      return 2.0 + fbm2D(x * 0.0025, z * 0.0025, 3, this.seed + 31) * 8.5;
+      return 2.0 + fbm2D(x * 0.0022, z * 0.0022, 3, this.seed + 31) * 9.5;
     }
-    // San Fierro steep coastal hills
+    // San Fierro steep coastal hills (Northwest)
     if (biome === 'san_fierro') {
-      return 2.5 + Math.abs(fbm2D(x * 0.0032, z * 0.0032, 3, this.seed + 47)) * 24;
+      return 2.8 + Math.abs(fbm2D(x * 0.003, z * 0.003, 3, this.seed + 47)) * 30;
     }
-    // Mount Chiliad / Whetstone alpine countryside
+    // Mount Chiliad / Whetstone alpine peak (Southwest)
     if (biome === 'chiliad') {
       const d = Math.hypot(x + 1050, z + 380);
-      const peak = Math.max(0, 1 - d / 360) * 90;
-      return 2.2 + peak + fbm2D(x * 0.0035, z * 0.0035, 3, this.seed + 61) * 14;
+      const peak = Math.max(0, 1 - d / 440) * 140;
+      return 2.2 + peak + fbm2D(x * 0.0035, z * 0.0035, 3, this.seed + 61) * 16;
     }
     // Santa Maria Beach slopes gently into the Pacific Ocean (west)
-    if (x < -330) {
-      const coastT = smoothstep(-330, -455, x);
+    if (x < -330 && x >= -640) {
+      const coastT = smoothstep(-330, -490, x);
       return lerp(1.8, -5.0, coastT);
     }
     // Vinewood Hills rise steeply overlooking Downtown LS (north)
     if (z > 270) {
-      const hillRise = smoothstep(270, 480, z) * 46;
-      const ridge = fbm2D(x * 0.004, z * 0.004, 3, this.seed + 19) * 18;
+      const hillRise = smoothstep(270, 500, z) * 52;
+      const ridge = fbm2D(x * 0.004, z * 0.004, 3, this.seed + 19) * 20;
       return 2.0 + hillRise + ridge;
     }
     // LSIA Airport flat tarmac apron (south)
