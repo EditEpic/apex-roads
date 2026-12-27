@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>APEX ROADS — Open World F1 Driving</title>
   <link rel="stylesheet" href="css/style.css" />
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script type="importmap">
     {
       "imports": {
@@ -36,6 +37,7 @@
 
       <div class="start-actions">
         <button id="btn-play" class="btn btn-primary">DRIVE NOW</button>
+        <button id="btn-start-multiplayer" class="btn btn-secondary">MULTIPLAYER</button>
         <button id="btn-start-garage" class="btn btn-secondary">GARAGE</button>
         <button id="btn-start-settings" class="btn btn-secondary">SETTINGS</button>
       </div>
@@ -67,6 +69,7 @@
     <div class="hud-top-left">
       <div class="hud-pill-row">
         <button id="btn-hud-garage" class="hud-btn" title="Garage (G)">GARAGE</button>
+        <button id="btn-hud-team" class="hud-btn" title="Team Multiplayer (L)">TEAM</button>
         <button id="btn-hud-settings" class="hud-btn" title="Settings (P / Esc)">SETTINGS</button>
         <button id="btn-hud-road" class="hud-btn" title="Teleport to nearest road (T)">ROAD</button>
         <button id="btn-hud-reset" class="hud-btn" title="Reset car upright (R)">RESET</button>
@@ -78,6 +81,7 @@
         <span id="hud-car-tag" class="info-chip">F2004 · V10</span>
         <span id="hud-surface-tag" class="info-chip">ASPHALT</span>
         <span id="hud-biome-tag" class="info-chip">ALPINE</span>
+        <span id="hud-team-tag" class="info-chip team-chip hidden">SOLO</span>
       </div>
     </div>
 
@@ -175,6 +179,48 @@
         <button class="icon-close" data-close="garage-modal">✕</button>
       </div>
       <div id="car-grid" class="car-grid"></div>
+    </div>
+  </div>
+
+  <!-- Team Multiplayer Modal -->
+  <div id="team-modal" class="modal hidden">
+    <div class="modal-card modal-team">
+      <div class="modal-header">
+        <div>
+          <h2>TEAM MULTIPLAYER</h2>
+          <p class="modal-sub">Drive the same open world with friends using a shared team code (WebRTC, no server needed).</p>
+        </div>
+        <button class="icon-close" data-close="team-modal">✕</button>
+      </div>
+      <div class="team-body">
+        <div class="team-field">
+          <label for="mp-name">DRIVER NAME</label>
+          <input id="mp-name" type="text" maxlength="18" placeholder="Your name" value="Driver" />
+        </div>
+        <div class="team-field">
+          <label for="mp-code">TEAM CODE</label>
+          <div class="team-code-row">
+            <input id="mp-code" type="text" maxlength="12" placeholder="e.g. MONZA7" />
+            <button id="btn-mp-random" class="btn btn-secondary btn-sm" title="Generate random team code">RANDOM</button>
+          </div>
+        </div>
+        <div class="team-actions">
+          <button id="btn-mp-host" class="btn btn-primary btn-sm">CREATE TEAM</button>
+          <button id="btn-mp-join" class="btn btn-secondary btn-sm">JOIN TEAM</button>
+          <button id="btn-mp-leave" class="btn btn-secondary btn-sm hidden">LEAVE</button>
+        </div>
+        <div id="mp-status" class="mp-status offline">Not connected — solo free roam</div>
+        <div id="mp-share-row" class="mp-share-row hidden">
+          <button id="btn-mp-copy-code" class="btn btn-secondary btn-sm">Copy Code</button>
+          <button id="btn-mp-copy-link" class="btn btn-secondary btn-sm">Copy Invite Link</button>
+        </div>
+        <div class="mp-roster-wrap">
+          <div class="mp-roster-title">TEAMMATES ONLINE (<span id="mp-count">0</span>)</div>
+          <div id="mp-roster" class="mp-roster">
+            <div class="mp-empty">Create or join a team code to see friends here.</div>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
