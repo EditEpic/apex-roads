@@ -1,4 +1,5 @@
-// Iconic real-world Formula 1 cars with distinct engine acoustics, aero, and gear ratios
+// Iconic real-world Formula 1 cars with authentic engine acoustics, aero, and realistic gear ratios
+// Calibrated so at redline: 1st ≈ 95-108 km/h, 2nd ≈ 140, 3rd ≈ 180, 4th ≈ 220, 5th ≈ 260, 6th ≈ 295, 7th ≈ 325, 8th ≈ 355 km/h
 
 export const F1_CARS = [
   {
@@ -13,19 +14,19 @@ export const F1_CARS = [
     maxRpm: 19000,
     idleRpm: 4200,
     shiftRpm: 18300,
-    peakTorqueNm: 410,
+    peakTorqueNm: 390,
     maxPowerHp: 900,
     massKg: 605,
-    dragCoeff: 0.90,
-    downforce: 1.55,
-    baseGrip: 1.72,
+    dragCoeff: 0.88,
+    downforce: 1.62,
+    baseGrip: 1.88,
     halo: false,
     wideWing: false,
-    tireCompound: 'soft', // red sidewall
-    finalDrive: 4.35,
-    // Gear ratios for 7-speed sequential
-    gears: [3.25, 2.52, 2.04, 1.70, 1.44, 1.24, 1.08],
-    reverseRatio: 3.1,
+    tireCompound: 'soft',
+    finalDrive: 4.55,
+    // 7-speed sequential (~106, 147, 186, 224, 260, 296, 336 km/h)
+    gears: [5.40, 3.88, 3.06, 2.54, 2.18, 1.92, 1.69],
+    reverseRatio: 5.2,
     colors: {
       primary: '#d4001a',
       secondary: '#ffffff',
@@ -34,7 +35,7 @@ export const F1_CARS = [
       cockpit: '#161618',
       number: '1'
     },
-    stats: { speed: 94, accel: 95, grip: 88, sound: 100 }
+    stats: { speed: 94, accel: 95, grip: 90, sound: 100 }
   },
   {
     id: 'rb19',
@@ -44,22 +45,23 @@ export const F1_CARS = [
     team: 'Oracle Red Bull Racing',
     engineType: 'V6H',
     engineLabel: '1.6L V6 Hybrid',
-    description: 'Ground-effect dominance with devastating straight-line DRS efficiency and hybrid low-end torque.',
+    description: 'Ground-effect dominance with devastating straight-line DRS efficiency and 2026-style hybrid torque.',
     maxRpm: 15000,
     idleRpm: 3600,
     shiftRpm: 14100,
-    peakTorqueNm: 590,
+    peakTorqueNm: 560,
     maxPowerHp: 1020,
     massKg: 798,
-    dragCoeff: 0.80,
-    downforce: 1.88,
-    baseGrip: 1.82,
+    dragCoeff: 0.78,
+    downforce: 1.95,
+    baseGrip: 1.96,
     halo: true,
     wideWing: true,
     tireCompound: 'soft',
-    finalDrive: 3.85,
-    gears: [3.45, 2.68, 2.15, 1.78, 1.50, 1.28, 1.11, 0.96],
-    reverseRatio: 3.2,
+    finalDrive: 4.05,
+    // 8-speed (~95, 134, 173, 211, 248, 283, 316, 355 km/h)
+    gears: [5.28, 3.74, 2.90, 2.38, 2.02, 1.77, 1.59, 1.41],
+    reverseRatio: 5.1,
     colors: {
       primary: '#0e1b3d',
       secondary: '#e1062c',
@@ -68,7 +70,7 @@ export const F1_CARS = [
       cockpit: '#11141c',
       number: '1'
     },
-    stats: { speed: 100, accel: 98, grip: 98, sound: 84 }
+    stats: { speed: 100, accel: 98, grip: 98, sound: 90 }
   },
   {
     id: 'w11',
@@ -82,18 +84,18 @@ export const F1_CARS = [
     maxRpm: 15000,
     idleRpm: 3600,
     shiftRpm: 14200,
-    peakTorqueNm: 605,
+    peakTorqueNm: 575,
     maxPowerHp: 1040,
     massKg: 746,
-    dragCoeff: 0.83,
-    downforce: 1.98,
-    baseGrip: 1.88,
+    dragCoeff: 0.80,
+    downforce: 2.05,
+    baseGrip: 2.02,
     halo: true,
     wideWing: true,
     tireCompound: 'medium',
-    finalDrive: 3.82,
-    gears: [3.40, 2.64, 2.12, 1.76, 1.48, 1.27, 1.10, 0.95],
-    reverseRatio: 3.2,
+    finalDrive: 4.02,
+    gears: [5.25, 3.72, 2.88, 2.36, 2.00, 1.76, 1.58, 1.40],
+    reverseRatio: 5.1,
     colors: {
       primary: '#111418',
       secondary: '#00d2be',
@@ -102,7 +104,7 @@ export const F1_CARS = [
       cockpit: '#14171c',
       number: '44'
     },
-    stats: { speed: 97, accel: 100, grip: 100, sound: 82 }
+    stats: { speed: 97, accel: 100, grip: 100, sound: 89 }
   },
   {
     id: 'mcl38',
@@ -116,18 +118,18 @@ export const F1_CARS = [
     maxRpm: 15000,
     idleRpm: 3600,
     shiftRpm: 14100,
-    peakTorqueNm: 585,
+    peakTorqueNm: 555,
     maxPowerHp: 1010,
     massKg: 798,
-    dragCoeff: 0.82,
-    downforce: 1.86,
-    baseGrip: 1.81,
+    dragCoeff: 0.80,
+    downforce: 1.92,
+    baseGrip: 1.95,
     halo: true,
     wideWing: true,
     tireCompound: 'medium',
-    finalDrive: 3.88,
-    gears: [3.42, 2.65, 2.14, 1.77, 1.49, 1.28, 1.11, 0.97],
-    reverseRatio: 3.2,
+    finalDrive: 4.08,
+    gears: [5.22, 3.70, 2.87, 2.35, 1.99, 1.75, 1.57, 1.41],
+    reverseRatio: 5.1,
     colors: {
       primary: '#ff8000',
       secondary: '#1c2026',
@@ -136,7 +138,7 @@ export const F1_CARS = [
       cockpit: '#14171c',
       number: '4'
     },
-    stats: { speed: 96, accel: 97, grip: 96, sound: 83 }
+    stats: { speed: 96, accel: 97, grip: 96, sound: 89 }
   },
   {
     id: 'sf24',
@@ -150,18 +152,18 @@ export const F1_CARS = [
     maxRpm: 15000,
     idleRpm: 3600,
     shiftRpm: 14050,
-    peakTorqueNm: 595,
+    peakTorqueNm: 565,
     maxPowerHp: 1015,
     massKg: 798,
-    dragCoeff: 0.81,
-    downforce: 1.84,
-    baseGrip: 1.80,
+    dragCoeff: 0.79,
+    downforce: 1.90,
+    baseGrip: 1.94,
     halo: true,
     wideWing: true,
     tireCompound: 'soft',
-    finalDrive: 3.86,
-    gears: [3.44, 2.67, 2.15, 1.78, 1.50, 1.29, 1.12, 0.97],
-    reverseRatio: 3.2,
+    finalDrive: 4.06,
+    gears: [5.24, 3.71, 2.88, 2.36, 2.00, 1.76, 1.58, 1.41],
+    reverseRatio: 5.1,
     colors: {
       primary: '#dc1e26',
       secondary: '#ffd200',
@@ -170,7 +172,7 @@ export const F1_CARS = [
       cockpit: '#121316',
       number: '16'
     },
-    stats: { speed: 97, accel: 98, grip: 95, sound: 85 }
+    stats: { speed: 97, accel: 98, grip: 95, sound: 90 }
   },
   {
     id: 'r25',
@@ -184,18 +186,19 @@ export const F1_CARS = [
     maxRpm: 19000,
     idleRpm: 4100,
     shiftRpm: 18100,
-    peakTorqueNm: 405,
+    peakTorqueNm: 385,
     maxPowerHp: 885,
     massKg: 605,
-    dragCoeff: 0.92,
-    downforce: 1.50,
-    baseGrip: 1.68,
+    dragCoeff: 0.90,
+    downforce: 1.58,
+    baseGrip: 1.84,
     halo: false,
     wideWing: false,
     tireCompound: 'medium',
-    finalDrive: 4.18,
-    gears: [3.15, 2.38, 1.88, 1.52, 1.27, 1.06],
-    reverseRatio: 3.05,
+    finalDrive: 4.42,
+    // 6-speed (~109, 152, 198, 243, 288, 336 km/h)
+    gears: [5.38, 3.86, 2.96, 2.41, 2.03, 1.74],
+    reverseRatio: 5.0,
     colors: {
       primary: '#1e9ce6',
       secondary: '#ffdc00',
@@ -204,7 +207,7 @@ export const F1_CARS = [
       cockpit: '#161b22',
       number: '5'
     },
-    stats: { speed: 92, accel: 93, grip: 86, sound: 99 }
+    stats: { speed: 92, accel: 93, grip: 88, sound: 99 }
   },
   {
     id: 'bgp001',
@@ -218,18 +221,19 @@ export const F1_CARS = [
     maxRpm: 18000,
     idleRpm: 4000,
     shiftRpm: 17300,
-    peakTorqueNm: 365,
+    peakTorqueNm: 350,
     maxPowerHp: 775,
     massKg: 605,
-    dragCoeff: 0.89,
-    downforce: 1.62,
-    baseGrip: 1.74,
+    dragCoeff: 0.87,
+    downforce: 1.70,
+    baseGrip: 1.90,
     halo: false,
     wideWing: false,
     tireCompound: 'hard',
-    finalDrive: 4.28,
-    gears: [3.22, 2.48, 1.98, 1.64, 1.38, 1.19, 1.03],
-    reverseRatio: 3.1,
+    finalDrive: 4.40,
+    // 7-speed (~102, 141, 180, 217, 253, 288, 326 km/h)
+    gears: [5.45, 3.94, 3.09, 2.56, 2.20, 1.93, 1.70],
+    reverseRatio: 5.1,
     colors: {
       primary: '#f4f6f8',
       secondary: '#c8ff00',
@@ -238,7 +242,7 @@ export const F1_CARS = [
       cockpit: '#16191e',
       number: '22'
     },
-    stats: { speed: 90, accel: 91, grip: 92, sound: 94 }
+    stats: { speed: 91, accel: 92, grip: 93, sound: 94 }
   }
 ];
 
