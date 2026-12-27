@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { F1_CARS, getCarById } from './data/cars.js?v=2026b';
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, applyQualityPreset } from './data/settings.js';
-import { OpenWorldGenerator } from './world/worldGen.js?v=2026b';
+import { OpenWorldGenerator } from './world/worldGen.js?v=lossantos';
 import { buildF1CarMesh } from './car/carModel.js';
-import { F1Physics } from './car/physics.js?v=2026b';
-import { F1EngineAudio } from './audio/engineAudio.js?v=2026v10';
+import { F1Physics } from './car/physics.js?v=lossantos';
+import { F1EngineAudio } from './audio/engineAudio.js?v=lossantos';
 import { TeamMultiplayer, generateTeamCode, sanitizeTeamCode } from './net/multiplayer.js';
 import { clamp, lerp } from './utils/noise.js';
 
@@ -47,8 +47,10 @@ const renderer = new THREE.WebGLRenderer({
   antialias: settings.antialias,
   powerPreference: 'high-performance'
 });
-renderer.shadowMap.enabled = settings.shadows;
-renderer.shadowMap.type = THREE.BasicShadowMap;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(settings.fov, window.innerWidth / window.innerHeight, 0.15, 1600);
@@ -58,8 +60,8 @@ scene.add(hemiLight);
 
 const sunLight = new THREE.DirectionalLight('#ffd29d', 1.45);
 sunLight.position.set(-120, 42, -70);
-sunLight.shadow.mapSize.width = 1024;
-sunLight.shadow.mapSize.height = 1024;
+sunLight.shadow.mapSize.width = 2048;
+sunLight.shadow.mapSize.height = 2048;
 scene.add(sunLight);
 
 // Headlight for night driving
