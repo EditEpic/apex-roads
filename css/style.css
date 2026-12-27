@@ -1057,6 +1057,117 @@ kbd {
 #race-track { color: var(--accent); }
 #race-best { color: var(--green); }
 
+/* Interactive Full-Screen World Map Modal */
+.modal-map {
+  width: min(920px, 100%);
+}
+
+.map-layout {
+  display: flex;
+  gap: 16px;
+  padding: 16px 20px 20px;
+  align-items: stretch;
+  overflow-y: auto;
+}
+
+#world-map-canvas {
+  width: min(500px, 100%);
+  height: auto;
+  aspect-ratio: 1 / 1;
+  border-radius: 14px;
+  border: 1px solid var(--border-glass);
+  background: #10324a;
+  cursor: crosshair;
+  flex-shrink: 0;
+}
+
+.map-sidebar {
+  flex: 1;
+  min-width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.map-selected-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid var(--border-glass);
+  border-radius: 12px;
+}
+
+.map-sel-icon {
+  font-size: 26px;
+}
+
+.map-sel-name {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.map-sel-dist {
+  font-size: 11px;
+  color: var(--accent-2);
+}
+
+.map-sel-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.map-legend-title {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+
+.map-poi-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow-y: auto;
+  max-height: 310px;
+}
+
+.map-poi-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.map-poi-item:hover {
+  background: rgba(255,255,255,0.09);
+}
+
+.map-poi-item.selected {
+  border-color: var(--accent-2);
+  background: rgba(0, 210, 255, 0.12);
+}
+
+.map-poi-item span:last-child {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--text-muted);
+  font-family: ui-monospace, monospace;
+}
+
+@media (max-width: 780px) {
+  .map-layout { flex-direction: column; }
+  #world-map-canvas { width: 100%; }
+}
+
 @media (max-width: 720px) {
   .cluster { width: 200px; padding: 10px; }
   .speed-value { font-size: 36px; }
