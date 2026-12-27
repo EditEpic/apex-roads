@@ -13,13 +13,13 @@ export function buildF1CarMesh(carSpec) {
   root.add(body);
 
   const c = carSpec.colors;
-  const primaryMat = new THREE.MeshStandardMaterial({ color: c.primary, roughness: 0.35, metalness: 0.25 });
-  const secondaryMat = new THREE.MeshStandardMaterial({ color: c.secondary, roughness: 0.38, metalness: 0.2 });
-  const accentMat = new THREE.MeshStandardMaterial({ color: c.accent, roughness: 0.4, metalness: 0.2 });
-  const wingMat = new THREE.MeshStandardMaterial({ color: c.wing, roughness: 0.5, metalness: 0.3 });
-  const carbonMat = new THREE.MeshStandardMaterial({ color: '#14171c', roughness: 0.72, metalness: 0.15 });
-  const tireMat = new THREE.MeshLambertMaterial({ color: '#1a1c20' });
-  const rimMat = new THREE.MeshStandardMaterial({ color: '#cfd6df', roughness: 0.3, metalness: 0.75 });
+  const primaryMat = new THREE.MeshPhysicalMaterial({ color: c.primary, roughness: 0.24, metalness: 0.35, clearcoat: 0.85, clearcoatRoughness: 0.18 });
+  const secondaryMat = new THREE.MeshPhysicalMaterial({ color: c.secondary, roughness: 0.28, metalness: 0.3, clearcoat: 0.7 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: c.accent, roughness: 0.32, metalness: 0.35 });
+  const wingMat = new THREE.MeshStandardMaterial({ color: c.wing, roughness: 0.42, metalness: 0.35 });
+  const carbonMat = new THREE.MeshStandardMaterial({ color: '#14171c', roughness: 0.65, metalness: 0.2 });
+  const tireMat = new THREE.MeshStandardMaterial({ color: '#191b20', roughness: 0.92, metalness: 0.05 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: '#d4dbe4', roughness: 0.22, metalness: 0.85 });
   const sidewallMat = new THREE.MeshBasicMaterial({ color: COMPOUND_COLORS[carSpec.tireCompound] || '#ff2e3d' });
 
   // Forward is +Z so heading aligns cleanly with Math.sin(yaw), Math.cos(yaw)
@@ -41,15 +41,34 @@ export function buildF1CarMesh(carSpec) {
   tub.castShadow = true;
   body.add(tub);
 
-  // Sculpted nosecone tapering forward
-  const nose = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.24, 1.55), primaryMat);
-  nose.position.set(0, 0.37, 1.78);
-  nose.rotation.x = 0.08;
+  // Sculpted high-poly tapered cylindrical nosecone
+  const nose = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.32, 2.05, 16), primaryMat);
+  nose.rotation.x = Math.PI / 2 + 0.08;
+  nose.position.set(0, 0.37, 1.85);
+  nose.castShadow = true;
   body.add(nose);
 
-  const noseTip = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.15, 0.55), secondaryMat);
-  noseTip.position.set(0, 0.3, 2.55);
+  const noseTip = new THREE.Mesh(new THREE.SphereGeometry(0.165, 16, 12), secondaryMat);
+  noseTip.scale.set(1.0, 0.58, 1.45);
+  noseTip.position.set(0, 0.29, 2.86);
   body.add(noseTip);
+
+  // Rear-view wing mirrors on carbon stalks
+  const mirrorGeo = new THREE.BoxGeometry(0.18, 0.075, 0.09);
+  for (const side of [-1, 1]) {
+    const stalk = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.025, 0.04), carbonMat);
+    stalk.position.set(side * 0.42, 0.68, 0.62);
+    body.add(stalk);
+    const mir = new THREE.Mesh(mirrorGeo, secondaryMat);
+    mir.position.set(side * 0.50, 0.72, 0.62);
+    body.add(mir);
+  }
+
+  // F1 Steering Wheel visible in cockpit
+  const steerWheel = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.04), carbonMat);
+  steerWheel.position.set(0, 0.71, 0.45);
+  steerWheel.rotation.x = -0.35;
+  body.add(steerWheel);
 
   // Racing stripe accent down nose
   const noseStripe = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 1.9), accentMat);
@@ -94,8 +113,8 @@ export function buildF1CarMesh(carSpec) {
   body.add(cockpitWell);
 
   const helmet = new THREE.Mesh(
-    new THREE.SphereGeometry(0.16, 10, 8),
-    new THREE.MeshStandardMaterial({ color: c.accent, roughness: 0.25, metalness: 0.45 })
+    new THREE.SphereGeometry(0.16, 20, 16),
+    new THREE.MeshPhysicalMaterial({ color: c.accent, roughness: 0.18, metalness: 0.5, clearcoat: 1.0 })
   );
   helmet.position.set(0, 0.78, 0.08);
   body.add(helmet);
@@ -106,7 +125,7 @@ export function buildF1CarMesh(carSpec) {
 
   // Modern Halo safety bar (RB19, W11, MCL38, SF-24)
   if (carSpec.halo) {
-    const haloRing = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.032, 6, 14, Math.PI * 1.25), carbonMat);
+    const haloRing = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.032, 12, 28, Math.PI * 1.25), carbonMat);
     haloRing.rotation.x = Math.PI / 2;
     haloRing.rotation.z = -Math.PI * 0.125;
     haloRing.position.set(0, 0.88, 0.14);
@@ -145,6 +164,11 @@ export function buildF1CarMesh(carSpec) {
   fwFlap.position.set(0, 0.26, 2.42);
   fwFlap.rotation.x = -0.32;
   body.add(fwFlap);
+
+  const fwFlap2 = new THREE.Mesh(new THREE.BoxGeometry(fwWidth * 0.92, 0.038, 0.18), accentMat);
+  fwFlap2.position.set(0, 0.31, 2.28);
+  fwFlap2.rotation.x = -0.38;
+  body.add(fwFlap2);
 
   const fwEndL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.28, 0.62), primaryMat);
   fwEndL.position.set(fwWidth / 2, 0.26, 2.55);
@@ -218,7 +242,7 @@ export function buildF1CarMesh(carSpec) {
 
     const spinGroup = new THREE.Group();
     const tire = new THREE.Mesh(
-      new THREE.CylinderGeometry(wd.radius, wd.radius, wd.width, 16),
+      new THREE.CylinderGeometry(wd.radius, wd.radius, wd.width, 28),
       tireMat
     );
     tire.rotation.z = Math.PI / 2;
@@ -226,7 +250,7 @@ export function buildF1CarMesh(carSpec) {
     spinGroup.add(tire);
 
     const rim = new THREE.Mesh(
-      new THREE.CylinderGeometry(wd.radius * 0.62, wd.radius * 0.62, wd.width + 0.015, 10),
+      new THREE.CylinderGeometry(wd.radius * 0.62, wd.radius * 0.62, wd.width + 0.015, 18),
       rimMat
     );
     rim.rotation.z = Math.PI / 2;
@@ -235,7 +259,7 @@ export function buildF1CarMesh(carSpec) {
     // Glowing brake disc inside wheel
     const discMat = new THREE.MeshBasicMaterial({ color: '#ff4d00', transparent: true, opacity: 0 });
     const disc = new THREE.Mesh(
-      new THREE.CylinderGeometry(wd.radius * 0.48, wd.radius * 0.48, wd.width + 0.025, 10),
+      new THREE.CylinderGeometry(wd.radius * 0.48, wd.radius * 0.48, wd.width + 0.025, 16),
       discMat
     );
     disc.rotation.z = Math.PI / 2;
@@ -244,7 +268,7 @@ export function buildF1CarMesh(carSpec) {
 
     // Pirelli-style sidewall ring
     const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(wd.radius * 0.78, 0.022, 5, 16),
+      new THREE.TorusGeometry(wd.radius * 0.78, 0.022, 10, 28),
       sidewallMat
     );
     ring.rotation.y = Math.PI / 2;
