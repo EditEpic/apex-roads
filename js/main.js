@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { F1_CARS, getCarById } from './data/cars.js?v=2026b';
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, applyQualityPreset } from './data/settings.js';
-import { OpenWorldGenerator } from './world/worldGen.js?v=sa_details';
+import { OpenWorldGenerator } from './world/worldGen.js?v=circuits';
+import { F1_CIRCUITS, getCircuitById, F1CircuitWorld } from './world/circuits.js?v=circuits';
 import { buildF1CarMesh } from './car/carModel.js';
-import { F1Physics } from './car/physics.js?v=lossantos';
-import { F1EngineAudio } from './audio/engineAudio.js?v=lossantos';
+import { F1Physics } from './car/physics.js?v=circuits';
+import { F1EngineAudio } from './audio/engineAudio.js?v=circuits';
 import { TeamMultiplayer, generateTeamCode, sanitizeTeamCode } from './net/multiplayer.js';
 import { clamp, lerp } from './utils/noise.js';
 
@@ -132,8 +133,59 @@ rainPoints.visible = false;
 scene.add(rainPoints);
 
 // World, Car, Physics, Audio
-const world = new OpenWorldGenerator(settings);
+const openWorld = new OpenWorldGenerator(settings);
+let activeMapId = 'open_world'; // 'open_world' | circuit.id
+let world = openWorld;
 scene.add(world.group);
+
+// Race lap timer state (active when driving on an F1 circuit)
+let raceLap = 1;
+let raceLapStart = performance.now();
+let raceBestMs = null;
+let lastTrackProgress = 0;
+
+function formatLapTime(ms) {
+  if (ms == null || !isFinite(ms)) return '--:--.---';
+  const mins = Math.floor(ms / 60000);
+  const secs = Math.floor((ms % 60000) / 1000);
+  const rem = Math.floor(ms % 1000);
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(rem).padStart(3, '0')}`;
+}
+
+function switchMap(mapId, broadcast = true) {
+  if (mapId === activeMapId) return;
+  scene.remove(world.group);
+  activeMapId = mapId;
+
+  if (mapId === 'open_world') {
+    world = openWorld;
+    document.getElementById('race-hud').classList.add('hidden');
+  } else {
+    const spec = getCircuitById(mapId);
+    world = new F1CircuitWorld(spec);
+    settings.timeOfDay = spec.mood || 'golden';
+    applyAtmosphere();
+    raceLap = 1;
+    raceBestMs = null;
+    raceLapStart = performance.now();
+    lastTrackProgress = 0;
+    document.getElementById('race-track').textContent = spec.shortName;
+    document.getElementById('race-lap').textContent = `LAP 1/${spec.laps}`;
+    document.getElementById('race-best').textContent = 'BEST --:--.---';
+    document.getElementById('race-hud').classList.remove('hidden');
+  }
+
+  scene.add(world.group);
+  const sp = world.getNearestRoadSpawn(0, 0);
+  physics.spawn(sp.x, sp.y, sp.z, sp.yaw);
+  world.update(physics.x, physics.z);
+  showToast(mapId === 'open_world' ? 'SAN ANDREAS OPEN WORLD' : `CIRCUIT: ${getCircuitById(mapId).shortName}`, 'perfect');
+
+  // Host broadcasts circuit switch to all teammates!
+  if (broadcast && typeof mp !== 'undefined' && mp.isActive() && mp.role === 'host') {
+    mp.broadcastFromHost({ type: 'welcome', teamCode: mp.teamCode, world: { mapId, seed: settings.seed, timeOfDay: settings.timeOfDay, weather: settings.weather } });
+  }
+}
 
 let carMesh = buildF1CarMesh(currentCar);
 scene.add(carMesh.root);
@@ -369,6 +421,7 @@ function openModal(id) {
   document.getElementById(id).classList.remove('hidden');
   paused = true;
   if (id === 'garage-modal') renderGarage();
+  if (id === 'circuits-modal') renderCircuits();
   if (id === 'settings-modal') renderSettingsTab();
 }
 
@@ -376,9 +429,37 @@ function closeModal(id) {
   document.getElementById(id).classList.add('hidden');
   const anyOpen =
     !document.getElementById('garage-modal').classList.contains('hidden') ||
+    !document.getElementById('circuits-modal').classList.contains('hidden') ||
     !document.getElementById('team-modal').classList.contains('hidden') ||
     !document.getElementById('settings-modal').classList.contains('hidden');
   paused = anyOpen;
+}
+
+function renderCircuits() {
+  const grid = document.getElementById('circuit-grid');
+  const openCard = `
+    <div class="car-card ${activeMapId === 'open_world' ? 'selected' : ''}" data-map-id="open_world">
+      <div class="car-swatch"><span style="background:#4e7a3c"></span><span style="background:#d9b578"></span><span style="background:#1b7da8"></span></div>
+      <div class="car-card-title">San Andreas State</div>
+      <div class="car-card-meta">OPEN WORLD · FREE ROAM</div>
+      <div class="car-card-desc">Los Santos, Vinewood, Santa Maria Pier, LSIA, Mount Chiliad, San Fierro &amp; Las Venturas.</div>
+    </div>
+  `;
+  const trackCards = F1_CIRCUITS.map((c) => `
+    <div class="car-card ${activeMapId === c.id ? 'selected' : ''}" data-map-id="${c.id}">
+      <div class="car-swatch"><span style="background:#ff2e4c"></span><span style="background:${c.groundColor}"></span><span style="background:#f4f6f8"></span></div>
+      <div class="car-card-title">${c.name}</div>
+      <div class="car-card-meta">${c.country.toUpperCase()} · ${c.laps} LAPS</div>
+      <div class="car-card-desc">${c.description}</div>
+    </div>
+  `).join('');
+  grid.innerHTML = openCard + trackCards;
+  grid.querySelectorAll('[data-map-id]').forEach((el) => {
+    el.addEventListener('click', () => {
+      switchMap(el.dataset.mapId, true);
+      closeModal('circuits-modal');
+    });
+  });
 }
 
 function toggleModal(id) {
@@ -626,6 +707,11 @@ document.getElementById('btn-start-garage').addEventListener('click', () => {
   openModal('garage-modal');
 });
 
+document.getElementById('btn-start-circuits').addEventListener('click', () => {
+  audio.init();
+  openModal('circuits-modal');
+});
+
 document.getElementById('btn-start-multiplayer').addEventListener('click', () => {
   audio.init();
   openModal('team-modal');
@@ -637,6 +723,7 @@ document.getElementById('btn-start-settings').addEventListener('click', () => {
 });
 
 document.getElementById('btn-hud-garage').addEventListener('click', () => openModal('garage-modal'));
+document.getElementById('btn-hud-circuits').addEventListener('click', () => openModal('circuits-modal'));
 document.getElementById('btn-hud-team').addEventListener('click', () => openModal('team-modal'));
 document.getElementById('btn-hud-settings').addEventListener('click', () => openModal('settings-modal'));
 document.getElementById('btn-hud-road').addEventListener('click', teleportToRoad);
@@ -774,17 +861,31 @@ function drawMinimap() {
   mctx.fillStyle = 'rgba(14, 24, 34, 0.85)';
   mctx.fillRect(0, 0, w, h);
 
-  // Draw nearby road network by sampling a lightweight grid
-  const step = 6;
-  mctx.fillStyle = '#5c6678';
-  for (let py = 0; py < h; py += step) {
-    for (let px = 0; px < w; px += step) {
-      const wx = physics.x + (px - w / 2) * scale;
-      const wz = physics.z + (py - h / 2) * scale;
-      const r = world.getRoadData(wx, wz);
-      if (r.dist < 11) {
-        mctx.fillStyle = '#cbd5e1';
-        mctx.fillRect(px, py, step, step);
+  // Draw track spline when on an F1 circuit, or road grid in open world
+  if (activeMapId !== 'open_world' && world.samples) {
+    mctx.strokeStyle = '#cbd5e1';
+    mctx.lineWidth = 4;
+    mctx.beginPath();
+    for (let i = 0; i < world.samples.length; i += 3) {
+      const s = world.samples[i];
+      const mx = w / 2 + (s.x - physics.x) / scale;
+      const my = h / 2 + (s.z - physics.z) / scale;
+      if (i === 0) mctx.moveTo(mx, my);
+      else mctx.lineTo(mx, my);
+    }
+    mctx.closePath();
+    mctx.stroke();
+  } else {
+    const step = 6;
+    for (let py = 0; py < h; py += step) {
+      for (let px = 0; px < w; px += step) {
+        const wx = physics.x + (px - w / 2) * scale;
+        const wz = physics.z + (py - h / 2) * scale;
+        const r = world.getRoadData(wx, wz);
+        if (r.dist < 11) {
+          mctx.fillStyle = '#cbd5e1';
+          mctx.fillRect(px, py, step, step);
+        }
       }
     }
   }
@@ -936,6 +1037,29 @@ function loop(now) {
     drawMinimap();
     updateHud(input);
     audio.update(physics, input.throttle, true);
+
+    // Live lap timer when racing on an F1 circuit
+    if (activeMapId !== 'open_world' && world.spec) {
+      const elapsed = now - raceLapStart;
+      document.getElementById('race-time').textContent = formatLapTime(elapsed);
+      const info = world.getSurfaceInfo(physics.x, physics.z);
+      const p = info.progress || 0;
+      if (lastTrackProgress > 0.85 && p < 0.15 && elapsed > 8000) {
+        if (raceBestMs == null || elapsed < raceBestMs) {
+          raceBestMs = elapsed;
+          document.getElementById('race-best').textContent = `BEST ${formatLapTime(raceBestMs)}`;
+          showToast(`FASTEST LAP · ${formatLapTime(elapsed)}`, 'perfect');
+        }
+        raceLap++;
+        raceLapStart = now;
+        if (raceLap > world.spec.laps) {
+          showToast(`RACE COMPLETE!`, 'perfect');
+          raceLap = 1;
+        }
+        document.getElementById('race-lap').textContent = `LAP ${raceLap}/${world.spec.laps}`;
+      }
+      lastTrackProgress = p;
+    }
   } else {
     // Gentle scenic orbit on start screen
     const angle = now * 0.00018;
@@ -1109,6 +1233,9 @@ const mp = new TeamMultiplayer({
     }).join('');
   },
   onWorldSync: (worldCfg) => {
+    if (worldCfg.mapId && worldCfg.mapId !== activeMapId) {
+      switchMap(worldCfg.mapId, false);
+    }
     let changed = false;
     if (worldCfg.seed && worldCfg.seed !== settings.seed) {
       settings.seed = worldCfg.seed;
@@ -1148,6 +1275,7 @@ document.getElementById('btn-mp-host').addEventListener('click', () => {
   const code = sanitizeTeamCode(mpCodeInput.value) || generateTeamCode();
   mpCodeInput.value = code;
   mp.hostTeam(code, getDriverName(), {
+    mapId: activeMapId,
     seed: settings.seed,
     biome: settings.biome,
     timeOfDay: settings.timeOfDay,
